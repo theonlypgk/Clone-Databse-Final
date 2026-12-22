@@ -2,7 +2,7 @@
 -- 02_views_indexes.sql: secondary indexes and reporting views
 use satrack;
 
--- Indexes. InnoDB already indexes every primary, unique and foreign key.
+-- Indexes. MySQL already indexes every primary, unique and foreign key.
 -- An index that starts with a foreign-key column replaces the automatic one.
 
 -- inquiry list filtered by status, sorted by date
@@ -15,31 +15,36 @@ create index idx_inq_channel_date on inquiries (channel_id, inquired_on, status)
 create index idx_contacts_name on contacts (full_name);
 create index idx_students_name on students (full_name);
 
--- FR4: students in each class against its capacity
+-- FR4: students of each class against its capacity
 create or replace view v_class_roster as
-select cl.course_id, co.course_name, cl.start_month, cl.section_no,
-       cl.tutor_id, u.username as tutor, cl.max_size,
+select cl.course_id, co.course_name, cl.start_date, cl.section_no, co.subject,
+       cl.tutor_id, u.username as tutor, cl.fee, cl.max_size, cl.ended_on,
        count(e.student_id)               as enrolled,
        cl.max_size - count(e.student_id) as seats_left
 from classes cl
 join courses co on co.course_id = cl.course_id
 join users u    on u.user_id    = cl.tutor_id
 left join enrollments e
-       on e.course_id = cl.course_id and e.start_month = cl.start_month
-      and e.section_no = cl.section_no and e.status <> 'withdrawn'
-group by cl.course_id, co.course_name, cl.start_month, cl.section_no,
-         cl.tutor_id, u.username, cl.max_size;
+       on e.course_id = cl.course_id and e.start_date = cl.start_date
+      and e.section_no = cl.section_no
+group by cl.course_id, co.course_name, cl.start_date, cl.section_no, co.subject,
+         cl.tutor_id, u.username, cl.fee, cl.max_size, cl.ended_on;
 
--- FR8: inquiries and conversion rate per channel
+-- FR8: how many people each channel attracts, and how many of them enroll,
+-- out of all inquiries and out of those that got a reply
 create or replace view v_channel_conversion as
-select ch.channel_id, ch.channel_name, ch.channel_type,
-       count(i.inquiry_id)                               as inquiries,
-       count(case when i.status = 'enrolled' then 1 end) as enrolled,
-       round(100 * count(case when i.status = 'enrolled' then 1 end)
-                 / nullif(count(i.inquiry_id), 0), 1)    as conversion_pct
-from channels ch
-left join inquiries i on i.channel_id = ch.channel_id
-group by ch.channel_id, ch.channel_name, ch.channel_type;
+select channel_id, channel_name, channel_type, inquiries, no_reply, enrolled,
+       round(100 * enrolled / nullif(inquiries, 0), 1)            as pct_of_all,
+       round(100 * enrolled / nullif(inquiries - no_reply, 0), 1) as pct_of_replied
+from (
+  select ch.channel_id, ch.channel_name, ch.channel_type,
+         count(i.inquiry_id)                               as inquiries,
+         count(case when i.status = 'no_reply' then 1 end) as no_reply,
+         count(case when i.status = 'enrolled' then 1 end) as enrolled
+  from channels ch
+  left join inquiries i on i.channel_id = ch.channel_id
+  group by ch.channel_id, ch.channel_name, ch.channel_type
+) counts;
 
 -- FR8: inquiries per channel by day, month and year, with the change from the
 -- previous period in which that channel had an inquiry
@@ -63,17 +68,19 @@ from counts c
 join channels ch on ch.channel_id = c.channel_id
 window w as (partition by c.grain, c.channel_id order by c.period_start);
 
--- FR8: enrollments per course per channel. An enrollment counts for the channel
--- that first brought the student in
+-- FR8: enrollments and revenue per course and channel. Revenue is the sum of the
+-- class fees. It counts for the channel that first brought the student in
 create or replace view v_channel_course_sales as
-select ch.channel_name, co.course_name, count(*) as enrollments
+select ch.channel_name, co.course_name, co.subject,
+       count(*) as enrollments, sum(cl.fee) as revenue
 from enrollments e
+join classes cl  on cl.course_id = e.course_id and cl.start_date = e.start_date
+                and cl.section_no = e.section_no
+join courses co  on co.course_id  = e.course_id
 join students s  on s.student_id  = e.student_id
 join inquiries i on i.inquiry_id  = s.inquiry_id
 join channels ch on ch.channel_id = i.channel_id
-join courses co  on co.course_id  = e.course_id
-where e.status <> 'withdrawn'
-group by ch.channel_name, co.course_name;
+group by ch.channel_name, co.course_name, co.subject;
 
 -- FR8: new students per month (first enrollment) with a running total
 create or replace view v_new_students_monthly as
@@ -120,15 +127,13 @@ from (
   group by a.student_id, q.section, q.type_name
 ) per_type;
 
--- FR7: public Hall of Fame, names and scores only. The page sorts by
+-- FR7: public Hall of Fame, names and superscores only. The page sorts by
 -- latest_month desc, superscore desc
 create or replace view v_hall_of_fame as
 select s.full_name,
-       max(r.rw_score)                     as best_rw,
-       max(r.math_score)                   as best_math,
        max(r.rw_score) + max(r.math_score) as superscore,
        cast(date_format(max(r.taken_on), '%Y-%m-01') as date) as latest_month
 from students s
 join official_results r on r.student_id = s.student_id
-where s.hof_consent = true
+where s.hof_visible = true
 group by s.student_id, s.full_name;
