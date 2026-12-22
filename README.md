@@ -10,9 +10,9 @@ Final group project for COMP3030 Databases and Database Systems, VinUniversity, 
 
 | Role | Main tasks |
 |---|---|
-| Consultant | records inquiries, claims them from a shared queue, enrolls students |
-| Tutor | manages practice sets, records attempts and SAT scores, sees each student's weak question types |
-| Admin | manages courses, classes and accounts, assigns waiting inquiries, reads channel reports |
+| Consultant | records inquiries, claims them from a shared queue, enrolls students in classes |
+| Tutor | manages practice sets, records results and sees weak question types for students in their own classes, ends a class |
+| Admin | manages courses, classes and accounts, assigns waiting inquiries, chooses the Hall of Fame, compares channels by inquiries, conversion and revenue |
 | Public | sees the Hall of Fame, without logging in |
 
 One person can hold several roles, which is common in a small center.
@@ -44,7 +44,7 @@ On Windows you can double-click `scripts\setup_windows.bat`, which runs steps 1 
    python scripts/setup_db.py
    ```
 
-4. Load the sample data: about 250 students and 38,800 practice attempts from 2022 to 2026.
+4. Load the sample data: about 250 students and 40,000 practice attempts from 2022 to 2026.
 
    ```
    python scripts/generate_data.py
@@ -64,18 +64,18 @@ All of them use the `DEMO_PASSWORD` in your `.env`.
 |---|---|
 | `admin_lan` | admin |
 | `sales_minh` | consultant |
-| `kp` | consultant and verbal tutor |
-| `co_ha` | math tutor |
-| `thay_nam` | consultant and math tutor |
+| `kp` | consultant and Verbal tutor |
+| `co_ha` | Math tutor |
+| `thay_nam` | consultant and tutor for both subjects |
 
 ## Tests and performance
 
 ```
-python -m pytest                              83 tests; rebuilds the database
+python -m pytest                              92 tests; rebuilds the database
 python scripts/benchmark.py                   query times with and without each index
 ```
 
-For the larger data set, run `setup_db.py`, then `generate_data.py --scale 10`, then `benchmark.py`. Results are in [docs/performance](docs/performance), and [docs/testing.md](docs/testing.md) lists what the tests cover. On ten times the real data, the indexes cut the five measured queries to about a third of their time, and every report runs in under 20 ms.
+For the larger data set, run `setup_db.py`, then `generate_data.py --scale 10`, then `benchmark.py`. Results are in [docs/performance](docs/performance), and [docs/testing.md](docs/testing.md) lists what the tests cover. On ten times the real data, the indexes cut the time of the five measured queries by at least half, and every report runs in under 20 ms.
 
 ## Database design
 
@@ -101,7 +101,7 @@ The full design, with requirements, business rules, normalization and the reason
 app/            Flask app: one file per role, templates and static files
 docs/
   design/       design document (PDF and LaTeX source)
-  erd/          ER diagrams and their Graphviz source
+  erd/          ER diagrams and the script that draws them
   performance/  benchmark results with execution plans
   screenshots/  pages of the web app
   testing.md    what the tests cover
@@ -114,9 +114,9 @@ run.py          starts the web app
 
 ## Known limits
 
-- Tuition payments, attendance and individual test answers are out of scope.
+- Tracking of tuition payments, attendance and individual test answers are out of scope.
 - Emails cannot be searched, because they are stored encrypted.
-- Any tutor can record results for any student.
+- Class fees give the revenue of a channel. Discounts and refunds are not recorded.
 - The app runs on Flask's development server and is meant for local use.
 
 ## Team Nghịch tử DS
