@@ -20,6 +20,18 @@ begin
   return v;
 end//
 
+-- Does this tutor teach (or did teach) the student? p_section null = any subject
+create function fn_teaches(p_tutor_id int, p_student_id int, p_section varchar(10)) returns boolean
+not deterministic reads sql data
+begin
+  return exists (select 1 from enrollments e
+                 join classes cl on cl.course_id = e.course_id and cl.start_date = e.start_date
+                                and cl.section_no = e.section_no
+                 join courses c  on c.course_id = e.course_id
+                 where e.student_id = p_student_id and cl.tutor_id = p_tutor_id
+                   and (p_section is null or c.subject in (p_section, 'both')));
+end//
+
 -- Accounts ---------------------------------------------------------------
 -- One row when the login is right and the account is active, else no row
 create procedure sp_login(in p_username varchar(40), in p_password varchar(100))
@@ -60,7 +72,8 @@ begin
   commit;
 end//
 
--- Deactivating needs open inquiries reassigned first, and one active admin left
+-- Deactivating needs open inquiries and unfinished classes given to a colleague,
+-- and one active admin left
 create procedure sp_set_user_active(in p_user_id int, in p_active boolean)
 begin
   declare v_admin boolean;
@@ -78,6 +91,9 @@ begin
     if exists (select 1 from inquiries
                where assigned_to = p_user_id and status in ('new', 'consulted') for share) then
       signal sqlstate '45000' set message_text = 'Reassign this consultant''s open inquiries first';
+    end if;
+    if exists (select 1 from classes where tutor_id = p_user_id and ended_on is null for share) then
+      signal sqlstate '45000' set message_text = 'Give this tutor''s unfinished classes to a colleague first';
     end if;
     if v_admin and v_other_admins = 0 then
       signal sqlstate '45000' set message_text = 'The center needs at least one active admin';
@@ -184,7 +200,7 @@ begin
   commit;
 end//
 
--- For the consultant who holds the inquiry: mark it consulted or dropped
+-- For the consultant in charge: consulted (the contact replied) or dropped
 create procedure sp_set_inquiry_status(in p_inquiry_id int, in p_user_id int, in p_status varchar(10))
 begin
   if p_status not in ('consulted', 'dropped') then
@@ -197,21 +213,49 @@ begin
   end if;
 end//
 
--- Deletes an inquiry entered by mistake, and its contact if nothing else uses it
-create procedure sp_delete_inquiry(in p_inquiry_id int)
+-- For the consultant in charge, 14 days after an inquiry with no reply. The inquiry
+-- keeps its channel and date; a contact with no other inquiry is deleted
+create procedure sp_close_unanswered(in p_inquiry_id int, in p_user_id int)
 begin
-  declare v_contact int;
+  declare v_contact, v_age int;
   declare exit handler for sqlexception begin rollback; resignal; end;
   start transaction;
-  select contact_id into v_contact from inquiries where inquiry_id = p_inquiry_id for update;
+  select contact_id, datediff(curdate(), inquired_on) into v_contact, v_age from inquiries
+  where inquiry_id = p_inquiry_id and assigned_to = p_user_id and status = 'new' for update;
   if v_contact is null then
+    signal sqlstate '45000' set message_text = 'Only the consultant in charge can close a new inquiry';
+  end if;
+  if v_age < 14 then
+    signal sqlstate '45000' set message_text = 'Wait 14 days for a reply before closing';
+  end if;
+  if exists (select 1 from inquiries
+             where contact_id = v_contact and inquiry_id <> p_inquiry_id for share) then
+    update inquiries set status = 'no_reply' where inquiry_id = p_inquiry_id;
+  else
+    update inquiries set status = 'no_reply', contact_id = null where inquiry_id = p_inquiry_id;
+    delete from contacts where contact_id = v_contact;
+  end if;
+  commit;
+end//
+
+-- Admin only: deletes an inquiry entered by mistake, and its contact if nothing
+-- else uses it
+create procedure sp_delete_inquiry(in p_inquiry_id int)
+begin
+  declare v_contact, v_found int;
+  declare exit handler for sqlexception begin rollback; resignal; end;
+  start transaction;
+  select inquiry_id, contact_id into v_found, v_contact from inquiries
+  where inquiry_id = p_inquiry_id for update;
+  if v_found is null then
     signal sqlstate '45000' set message_text = 'Inquiry not found';
   end if;
   if exists (select 1 from students where inquiry_id = p_inquiry_id) then
     signal sqlstate '45000' set message_text = 'This inquiry led to a student and cannot be deleted';
   end if;
   delete from inquiries where inquiry_id = p_inquiry_id;
-  if not exists (select 1 from inquiries where contact_id = v_contact for share) then
+  if v_contact is not null
+     and not exists (select 1 from inquiries where contact_id = v_contact for share) then
     delete from contacts where contact_id = v_contact;
   end if;
   commit;
@@ -220,13 +264,13 @@ end//
 -- Enrollment --------------------------------------------------------------------
 -- p_students is a JSON array, one object per new student:
 -- {"full_name", "grad_year", "target_score", "hof_consent",
---  "course_id", "start_month", "section_no"}
+--  "classes": [{"course_id", "start_date", "section_no"}, ...]}
 create procedure sp_enroll_inquiry(
   in p_inquiry_id int, in p_user_id int, in p_students json, in p_enrolled_on date)
 begin
-  declare v_i int default 0;
+  declare v_i, v_j int default 0;
   declare v_n int default json_length(p_students);
-  declare v_s json;
+  declare v_s, v_c json;
   declare v_student int;
   declare exit handler for sqlexception begin rollback; resignal; end;
   if coalesce(v_n, 0) = 0 then
@@ -240,72 +284,143 @@ begin
   end if;
   while v_i < v_n do
     set v_s = json_extract(p_students, concat('$[', v_i, ']'));
+    if coalesce(json_length(v_s, '$.classes'), 0) = 0 then
+      signal sqlstate '45000' set message_text = 'Choose at least one class for every student';
+    end if;
     insert into students (inquiry_id, full_name, grad_year, target_score, hof_consent)
     values (p_inquiry_id,
-            json_value(v_s, '$.full_name'   returning char(100)),
+            json_value(v_s, '$.full_name'    returning char(100)),
             json_value(v_s, '$.grad_year'    returning signed),
             json_value(v_s, '$.target_score' returning signed),
             coalesce(json_value(v_s, '$.hof_consent' returning signed), 0));
     set v_student = last_insert_id();
-    insert into enrollments (student_id, course_id, start_month, section_no, enrolled_on)
-    values (v_student,
-            json_value(v_s, '$.course_id'   returning signed),
-            json_value(v_s, '$.start_month' returning date),
-            json_value(v_s, '$.section_no'  returning signed),
-            p_enrolled_on);
+    set v_j = 0;
+    while v_j < json_length(v_s, '$.classes') do
+      set v_c = json_extract(v_s, concat('$.classes[', v_j, ']'));
+      insert into enrollments (student_id, course_id, start_date, section_no, enrolled_on)
+      values (v_student,
+              json_value(v_c, '$.course_id'  returning signed),
+              json_value(v_c, '$.start_date' returning date),
+              json_value(v_c, '$.section_no' returning signed),
+              p_enrolled_on);
+      set v_j = v_j + 1;
+    end while;
     set v_i = v_i + 1;
   end while;
   update inquiries set status = 'enrolled' where inquiry_id = p_inquiry_id;
   commit;
 end//
 
--- A current student taking another class, or an alumnus coming back.
--- No inquiry is created, and the trigger sets the student active again
+-- A current student taking one more class, or an alumnus coming back.
+-- No inquiry is created, and a trigger sets the student active
 create procedure sp_enroll_existing(
-  in p_student_id int, in p_course_id smallint, in p_start_month date,
+  in p_student_id int, in p_course_id smallint, in p_start_date date,
   in p_section_no tinyint, in p_enrolled_on date)
 begin
-  declare v_status varchar(10);
-  declare exit handler for sqlexception begin rollback; resignal; end;
-  start transaction;
-  select status into v_status from enrollments
-  where student_id = p_student_id and course_id = p_course_id
-    and start_month = p_start_month and section_no = p_section_no for update;
-  if v_status is null then
-    insert into enrollments (student_id, course_id, start_month, section_no, enrolled_on)
-    values (p_student_id, p_course_id, p_start_month, p_section_no, p_enrolled_on);
-  elseif v_status = 'withdrawn' then
-    update enrollments set status = 'studying', enrolled_on = p_enrolled_on
-    where student_id = p_student_id and course_id = p_course_id
-      and start_month = p_start_month and section_no = p_section_no;
-  else
+  declare exit handler for 1062
     signal sqlstate '45000' set message_text = 'The student is already in this class';
-  end if;
-  commit;
+  insert into enrollments (student_id, course_id, start_date, section_no, enrolled_on)
+  values (p_student_id, p_course_id, p_start_date, p_section_no, p_enrolled_on);
 end//
 
-create procedure sp_withdraw_student(
-  in p_student_id int, in p_course_id smallint, in p_start_month date, in p_section_no tinyint)
+-- Only before the start date (trigger)
+create procedure sp_remove_student(
+  in p_student_id int, in p_course_id smallint, in p_start_date date, in p_section_no tinyint)
 begin
-  update enrollments set status = 'withdrawn'
+  delete from enrollments
   where student_id = p_student_id and course_id = p_course_id
-    and start_month = p_start_month and section_no = p_section_no and status = 'studying';
+    and start_date = p_start_date and section_no = p_section_no;
   if row_count() = 0 then
-    signal sqlstate '45000' set message_text = 'The student is not studying in this class';
+    signal sqlstate '45000' set message_text = 'The student is not in this class';
   end if;
 end//
 
--- End of a class: students with no other class become alumni (trigger)
-create procedure sp_complete_class(in p_course_id smallint, in p_start_month date, in p_section_no tinyint)
+-- For the tutor of the class or an admin. Students with no unfinished class
+-- become alumni (trigger)
+create procedure sp_end_class(
+  in p_user_id int, in p_course_id smallint, in p_start_date date,
+  in p_section_no tinyint, in p_ended_on date)
 begin
-  if p_start_month > curdate() then
-    signal sqlstate '45000' set message_text = 'This class has not started yet';
+  if p_ended_on < p_start_date or p_ended_on > curdate() then
+    signal sqlstate '45000' set message_text = 'A class ends between its start date and today';
   end if;
-  update enrollments set status = 'completed'
-  where course_id = p_course_id and start_month = p_start_month
-    and section_no = p_section_no and status = 'studying';
+  if not exists (select 1 from users u
+                 where u.user_id = p_user_id and u.is_active
+                   and (u.is_admin or exists (select 1 from classes
+                                              where course_id = p_course_id and start_date = p_start_date
+                                                and section_no = p_section_no and tutor_id = p_user_id))) then
+    signal sqlstate '45000' set message_text = 'Only the tutor of the class or an admin can end it';
+  end if;
+  update classes set ended_on = p_ended_on
+  where course_id = p_course_id and start_date = p_start_date and section_no = p_section_no;
   if row_count() = 0 then
-    signal sqlstate '45000' set message_text = 'No one is studying in this class';
+    signal sqlstate '45000' set message_text = 'Class not found';
+  end if;
+end//
+
+-- Results. Every procedure checks that the tutor teaches the student -------------
+create procedure sp_record_attempt(
+  in p_tutor_id int, in p_student_id int, in p_test_id int, in p_taken_on date, in p_wrong_count tinyint)
+begin
+  declare v_section varchar(10);
+  declare exit handler for 1062
+    signal sqlstate '45000' set message_text = 'The first try at this set is already recorded';
+  select q.section into v_section
+  from tests t join question_types q on q.type_id = t.type_id where t.test_id = p_test_id;
+  if v_section is null then
+    signal sqlstate '45000' set message_text = 'Practice set not found';
+  end if;
+  if not fn_teaches(p_tutor_id, p_student_id, v_section) then
+    signal sqlstate '45000' set message_text = 'You do not teach this student this subject';
+  end if;
+  insert into attempts (student_id, test_id, taken_on, wrong_count)
+  values (p_student_id, p_test_id, p_taken_on, p_wrong_count);
+end//
+
+-- Corrects a typing mistake. p_wrong_count null = delete the attempt
+create procedure sp_correct_attempt(
+  in p_tutor_id int, in p_student_id int, in p_test_id int, in p_wrong_count tinyint)
+begin
+  if not exists (select 1 from tests t join question_types q on q.type_id = t.type_id
+                 where t.test_id = p_test_id and fn_teaches(p_tutor_id, p_student_id, q.section)) then
+    signal sqlstate '45000' set message_text = 'You do not teach this student this subject';
+  end if;
+  if p_wrong_count is null then
+    delete from attempts where student_id = p_student_id and test_id = p_test_id;
+  else
+    update attempts set wrong_count = p_wrong_count
+    where student_id = p_student_id and test_id = p_test_id;
+  end if;
+end//
+
+-- p_mock_name null = official result
+create procedure sp_record_result(
+  in p_tutor_id int, in p_student_id int, in p_mock_name varchar(80), in p_taken_on date,
+  in p_rw_score smallint, in p_math_score smallint)
+begin
+  if not fn_teaches(p_tutor_id, p_student_id, null) then
+    signal sqlstate '45000' set message_text = 'You do not teach this student';
+  end if;
+  if p_mock_name is null then
+    insert into official_results (student_id, taken_on, rw_score, math_score)
+    values (p_student_id, p_taken_on, p_rw_score, p_math_score);
+  else
+    insert into mock_results (student_id, mock_name, taken_on, rw_score, math_score)
+    values (p_student_id, p_mock_name, p_taken_on, p_rw_score, p_math_score);
+  end if;
+end//
+
+create procedure sp_delete_result(
+  in p_tutor_id int, in p_student_id int, in p_mock_name varchar(80), in p_taken_on date)
+begin
+  if not fn_teaches(p_tutor_id, p_student_id, null) then
+    signal sqlstate '45000' set message_text = 'You do not teach this student';
+  end if;
+  if p_mock_name is null then
+    delete from official_results where student_id = p_student_id and taken_on = p_taken_on;
+  else
+    delete from mock_results
+    where student_id = p_student_id and mock_name = p_mock_name and taken_on = p_taken_on;
   end if;
 end//
 

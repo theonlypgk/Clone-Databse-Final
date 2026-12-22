@@ -12,13 +12,12 @@ begin
   end if;
 end//
 
--- new -> consulted -> enrolled or dropped. A claimed inquiry can also go
--- new -> dropped, for a contact who never answers
+-- new -> consulted -> enrolled or dropped, or new -> no_reply
 create trigger trg_inquiries_bu before update on inquiries
 for each row
 begin
   if new.status <> old.status and not (
-       (old.status = 'new'       and new.status in ('consulted', 'dropped'))
+       (old.status = 'new'       and new.status in ('consulted', 'no_reply'))
     or (old.status = 'consulted' and new.status in ('enrolled', 'dropped'))) then
     signal sqlstate '45000' set message_text = 'This status change is not allowed';
   end if;
@@ -27,7 +26,7 @@ begin
     signal sqlstate '45000' set message_text = 'An inquiry is enrolled only when a student is created from it';
   end if;
   if not (new.assigned_to <=> old.assigned_to) then
-    if old.status in ('enrolled', 'dropped') then
+    if old.status in ('enrolled', 'dropped', 'no_reply') then
       signal sqlstate '45000' set message_text = 'A closed inquiry cannot be reassigned';
     end if;
     if new.assigned_to is not null
@@ -47,26 +46,84 @@ begin
   end if;
 end//
 
--- Classes ----------------------------------------------------------------
+-- Withdrawing consent also takes the student off the Hall of Fame
+create trigger trg_students_bu before update on students
+for each row
+begin
+  if not new.hof_consent and new.hof_visible then
+    if old.hof_visible then
+      set new.hof_visible = false;
+    else
+      signal sqlstate '45000' set message_text = 'The family has not agreed to the Hall of Fame';
+    end if;
+  end if;
+end//
+
+-- Courses and classes ------------------------------------------------------
+create trigger trg_courses_bu before update on courses
+for each row
+begin
+  if new.subject <> old.subject and exists (select 1 from classes where course_id = old.course_id) then
+    signal sqlstate '45000' set message_text = 'This course has classes, so its subject is locked';
+  end if;
+end//
+
 create trigger trg_classes_bi before insert on classes
 for each row
 begin
   if not exists (select 1 from users where user_id = new.tutor_id and is_active) then
     signal sqlstate '45000' set message_text = 'The tutor is not active';
   end if;
+  if not exists (select 1 from tutors t join courses c on c.course_id = new.course_id
+                 where t.user_id = new.tutor_id
+                   and (t.subject = c.subject or 'both' in (t.subject, c.subject))) then
+    signal sqlstate '45000' set message_text = 'This tutor does not teach the subject of the course';
+  end if;
 end//
 
 create trigger trg_classes_bu before update on classes
 for each row
 begin
-  if new.tutor_id <> old.tutor_id
-     and not exists (select 1 from users where user_id = new.tutor_id and is_active) then
-    signal sqlstate '45000' set message_text = 'The tutor is not active';
+  if old.ended_on is not null then
+    signal sqlstate '45000' set message_text = 'This class has ended and cannot be changed';
+  end if;
+  if new.tutor_id <> old.tutor_id then
+    if not exists (select 1 from users where user_id = new.tutor_id and is_active) then
+      signal sqlstate '45000' set message_text = 'The tutor is not active';
+    end if;
+    if not exists (select 1 from tutors t join courses c on c.course_id = new.course_id
+                   where t.user_id = new.tutor_id
+                     and (t.subject = c.subject or 'both' in (t.subject, c.subject))) then
+      signal sqlstate '45000' set message_text = 'This tutor does not teach the subject of the course';
+    end if;
+  end if;
+  if new.fee <> old.fee
+     and exists (select 1 from enrollments
+                 where course_id = old.course_id and start_date = old.start_date
+                   and section_no = old.section_no) then
+    signal sqlstate '45000' set message_text = 'Students have enrolled, so the fee is locked';
   end if;
   if new.max_size < (select count(*) from enrollments
-                     where course_id = old.course_id and start_month = old.start_month
-                       and section_no = old.section_no and status <> 'withdrawn') then
+                     where course_id = old.course_id and start_date = old.start_date
+                       and section_no = old.section_no) then
     signal sqlstate '45000' set message_text = 'max_size is below the number of enrolled students';
+  end if;
+end//
+
+-- When a class ends, its students become alumni unless another class is unfinished
+create trigger trg_classes_au after update on classes
+for each row
+begin
+  if new.ended_on is not null and old.ended_on is null then
+    update students s
+    join enrollments e on e.student_id = s.student_id
+    set s.status = 'alumni'
+    where e.course_id = new.course_id and e.start_date = new.start_date
+      and e.section_no = new.section_no
+      and not exists (select 1 from enrollments e2
+                      join classes c on c.course_id = e2.course_id and c.start_date = e2.start_date
+                                    and c.section_no = e2.section_no
+                      where e2.student_id = s.student_id and c.ended_on is null);
   end if;
 end//
 
@@ -77,56 +134,50 @@ create trigger trg_enrollments_bi before insert on enrollments
 for each row
 begin
   declare v_max, v_taken int;
-  if new.status <> 'withdrawn' then
-    select max_size into v_max from classes
-    where course_id = new.course_id and start_month = new.start_month
-      and section_no = new.section_no for update;
-    select count(*) into v_taken from enrollments
-    where course_id = new.course_id and start_month = new.start_month
-      and section_no = new.section_no and status <> 'withdrawn' for share;
-    if v_taken >= v_max then
-      signal sqlstate '45000' set message_text = 'The class is full';
-    end if;
+  if new.enrolled_on >= new.start_date then
+    signal sqlstate '45000' set message_text = 'This class has already started';
   end if;
+  select max_size into v_max from classes
+  where course_id = new.course_id and start_date = new.start_date
+    and section_no = new.section_no for update;
+  select count(*) into v_taken from enrollments
+  where course_id = new.course_id and start_date = new.start_date
+    and section_no = new.section_no for share;
+  if v_taken >= v_max then
+    signal sqlstate '45000' set message_text = 'The class is full';
+  end if;
+end//
+
+create trigger trg_enrollments_ai after insert on enrollments
+for each row
+begin
+  update students set status = 'active' where student_id = new.student_id;
 end//
 
 create trigger trg_enrollments_bu before update on enrollments
 for each row
 begin
-  declare v_max, v_taken int;
-  if old.status = 'withdrawn' and new.status <> 'withdrawn' then
-    select max_size into v_max from classes
-    where course_id = new.course_id and start_month = new.start_month
-      and section_no = new.section_no for update;
-    select count(*) into v_taken from enrollments
-    where course_id = new.course_id and start_month = new.start_month
-      and section_no = new.section_no and status <> 'withdrawn' for share;
-    if v_taken >= v_max then
-      signal sqlstate '45000' set message_text = 'The class is full';
-    end if;
+  signal sqlstate '45000' set message_text = 'Enrollments are not edited; remove the student and enroll again';
+end//
+
+create trigger trg_enrollments_bd before delete on enrollments
+for each row
+begin
+  if old.start_date <= curdate() then
+    signal sqlstate '45000' set message_text = 'The class has started, so the student stays on its list';
   end if;
 end//
 
--- A student is active while studying in at least one class, otherwise alumni
-create trigger trg_enrollments_ai after insert on enrollments
+-- A student whose remaining classes have all ended is alumni again
+create trigger trg_enrollments_ad after delete on enrollments
 for each row
 begin
-  update students
-  set status = if(exists (select 1 from enrollments
-                          where student_id = new.student_id and status = 'studying'),
-                  'active', 'alumni')
-  where student_id = new.student_id;
-end//
-
-create trigger trg_enrollments_au after update on enrollments
-for each row
-begin
-  if new.status <> old.status then
-    update students
-    set status = if(exists (select 1 from enrollments
-                            where student_id = new.student_id and status = 'studying'),
-                    'active', 'alumni')
-    where student_id = new.student_id;
+  if exists (select 1 from enrollments where student_id = old.student_id)
+     and not exists (select 1 from enrollments e
+                     join classes c on c.course_id = e.course_id and c.start_date = e.start_date
+                                   and c.section_no = e.section_no
+                     where e.student_id = old.student_id and c.ended_on is null) then
+    update students set status = 'alumni' where student_id = old.student_id;
   end if;
 end//
 
@@ -162,6 +213,17 @@ for each row
 begin
   if old.is_admin and not new.is_admin then
     signal sqlstate '45000' set message_text = 'Roles are not removed; deactivate the account instead';
+  end if;
+end//
+
+create trigger trg_tutors_bu before update on tutors
+for each row
+begin
+  if new.subject not in (old.subject, 'both')
+     and exists (select 1 from classes cl join courses c on c.course_id = cl.course_id
+                 where cl.tutor_id = old.user_id and cl.ended_on is null
+                   and c.subject not in (new.subject, 'both')) then
+    signal sqlstate '45000' set message_text = 'This tutor has an unfinished class in the other subject';
   end if;
 end//
 
