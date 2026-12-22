@@ -1,5 +1,6 @@
 """Settings and database helpers shared by the scripts and tests."""
 import os
+from datetime import datetime
 from pathlib import Path
 
 import mysql.connector
@@ -18,11 +19,17 @@ def setting(name):
     return value
 
 
+def local_offset():
+    """This computer's UTC offset, so curdate() in MySQL and today's date agree."""
+    offset = datetime.now().astimezone().strftime("%z")
+    return f"{offset[:3]}:{offset[3:]}"
+
+
 def connect(user, password, database="satrack", **kwargs):
     return mysql.connector.connect(
         host=setting("DB_HOST"), port=int(setting("DB_PORT")), user=user,
         password=password, database=database, charset="utf8mb4",
-        collation="utf8mb4_0900_ai_ci", **kwargs)
+        collation="utf8mb4_0900_ai_ci", time_zone=local_offset(), **kwargs)
 
 
 def root_connection(database="satrack", **kwargs):
