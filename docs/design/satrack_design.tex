@@ -1,0 +1,451 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T5,T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage[table]{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{amssymb}
+\usepackage{titlesec}
+\usepackage{needspace}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=3pt}
+\graphicspath{{../erd/}}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.25}
+\titleformat{\section}{\Large\bfseries\color{black!85}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{black!80}}{\thesubsection}{0.6em}{}
+
+\definecolor{codebg}{RGB}{247,247,250}
+\definecolor{kw}{RGB}{30,70,150}
+\definecolor{cm}{RGB}{110,110,110}
+\definecolor{bar}{RGB}{88,130,196}
+\lstdefinelanguage{mysql}{
+  morekeywords={create,table,database,drop,if,exists,use,character,set,collate,
+    constraint,primary,key,foreign,references,unique,check,not,null,default,
+    auto_increment,on,delete,cascade,enum,index,or,replace,view,as,select,from,
+    join,left,where,and,group,by,order,with,window,over,partition,case,when,
+    then,end,count,sum,max,min,round,cast,lag,between,true,false,union,desc,
+    tinyint,smallint,int,char,varchar,varbinary,date,boolean,nullif,date_format,dayofmonth},
+  sensitive=false,
+  morecomment=[l]{--},
+  morestring=[b]'
+}
+\lstset{
+  language=mysql,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{kw}\bfseries,
+  commentstyle=\color{cm}\itshape,
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{black!15},
+  breaklines=true, columns=fullflexible, keepspaces=true,
+  showstringspaces=false, xleftmargin=2pt, framesep=5pt
+}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\g}{\cellcolor{bar}}
+\newcommand{\ms}{$\blacklozenge$}
+
+
+\usepackage{ragged2e}
+\renewcommand{\tabularxcolumn}[1]{>{\RaggedRight\arraybackslash}p{#1}}
+\begin{document}
+\begin{center}
+{\LARGE\bfseries SATrack}\\[3pt]
+{\Large Database design document}\\[10pt]
+{\fontencoding{T5}\selectfont
+\begin{tabular}{ccc}
+Phùng Gia Khánh & Trần Minh Phú & Trần Chí Minh\\
+{\small V202502792} & {\small V202502173} & {\small V202502890}
+\end{tabular}}\\[8pt]
+Team {\fontencoding{T5}\selectfont Nghịch tử DS}, COMP3030 Databases and Database Systems, VinUniversity\\[2pt]
+December 2026
+\end{center}
+
+\section{Overview}
+SATrack is a management system for a small online SAT center in Vietnam. The center has a handful of staff, teaches about 50 new students a year and keeps its records in chat threads and spreadsheets. SATrack puts them in one MySQL database. It follows a family from the first message to the center, through enrollment and practice, to the official SAT score.
+
+The database answers three groups of questions. Admins want to know which channels bring students who enroll. Consultants need to see who is waiting for a reply. Tutors want to find the question types each student gets wrong most often.
+
+Tuition payments, attendance, a question bank with per-question answers, university admission results and marketing spend are out of scope. The target platform is MySQL 8.4 with a Python Flask web application. All scripts are in the team repository: \url{https://github.com/theonlypgk/VinUni-database-project-SATrack}.
+
+\section{Requirements}
+\subsection{Functional requirements}
+Staff have three roles: admin, consultant and tutor. One person can hold several, which is common in a small center. The Hall of Fame is the only public page. Table~\ref{tab:fr} lists what the system does.
+
+\begin{table}[!htbp]\centering\small
+\caption{Functional requirements}\label{tab:fr}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+ID & Area & Requirement\\
+\midrule
+FR1 & Access & Staff log in with a username and password and see only the pages of their roles.\\
+FR2 & Inquiries & Consultants record contacts and inquiries, and search, filter and sort them by name, phone, channel, status, consultant or date. New inquiries wait in a shared queue, oldest first. Those older than a day are highlighted, and the admin can assign them.\\
+FR3 & Enrollment & A consultant creates one or more students from an inquiry and enrolls them in one transaction. A full class rejects the enrollment. A current student or an alumnus can join another class without a new inquiry.\\
+FR4 & Classes & Admins manage courses, classes, channels, question types and accounts. The roster shows enrolled students against capacity.\\
+FR5 & Practice & Tutors manage practice sets and record the number of wrong answers in each student's first attempt.\\
+FR6 & Scores & Tutors record mock and official SAT scores for current students and alumni, with Reading and Writing separate from Math.\\
+FR7 & Hall of Fame & A public page lists students whose parents agreed, by month of the latest official test (newest first), then by superscore: the best section scores across official tests.\\
+FR8 & Reports & Inquiries by day, month and year; conversion rate per channel; enrollments per course and channel; new students per month with a running total; error rate per question type and its change between drills.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Non-functional requirements}
+\begin{itemize}
+\item \textbf{Security.} The app uses MySQL accounts with the least privilege each role needs, encrypts contact details and runs prepared statements (Section~\ref{sec:security}).
+\item \textbf{Integrity.} Rules are enforced in the database by constraints, triggers and transactions, so they hold whichever page or script writes the data.
+\item \textbf{Performance.} Every report finishes in under 200 ms on five years of data and on a copy ten times that size.
+\item \textbf{Reproducibility.} The scripts rebuild the same schema and data on a fresh clone.
+\item \textbf{Usability.} Each role has its own menu, and a rejected action shows a plain message that says why.
+\end{itemize}
+
+\needspace{12\baselineskip}
+\subsection{Business rules}\label{sec:rules}
+\needspace{4\baselineskip}\textbf{Contacts and inquiries}
+\begin{enumerate}[label=R\arabic*.,leftmargin=2.4em]
+\item A contact is usually a parent or guardian. A contact has at least one phone number, and a number belongs to one contact.
+\item An inquiry comes from one contact through one channel. Inquiries are for new customers only.
+\item An inquiry has at most one consultant. If two consultants claim it at the same moment, the first one gets it. Only an admin can reassign it.
+\item Status moves from new to consulted, then to enrolled or dropped. A claimed inquiry can go straight to dropped when the contact never answers. It becomes enrolled only when a student is created from it.
+\item A consultant cannot hold more open inquiries than \code{max\_open\_inquiries}.
+\end{enumerate}
+\needspace{4\baselineskip}\textbf{Students and classes}
+\begin{enumerate}[label=R\arabic*.,leftmargin=2.4em,resume]
+\item Every student comes from one inquiry. One inquiry can bring several students, for example siblings.
+\item A course can open several classes in the same month, numbered by section. Each class has one tutor.
+\item A class never holds more than \code{max\_size} students. Seats go to the first confirmed enrollment.
+\item A student is active while studying in at least one class and alumni otherwise. Students are never deleted.
+\end{enumerate}
+\needspace{4\baselineskip}\textbf{Practice and scores}
+\begin{enumerate}[label=R\arabic*.,leftmargin=2.4em,resume]
+\item A practice set covers one question type or one group of types. Only the first attempt at a set is recorded, and the number of wrong answers cannot exceed the number of questions.
+\item Group sets are timed practice of a test section. Weak question types are found from single-type sets only.
+\item A student has at most one official result per test date. A mock can be retaken on another day. Section scores run from 200 to 800 in steps of 10.
+\end{enumerate}
+\needspace{4\baselineskip}\textbf{Staff}
+\begin{enumerate}[label=R\arabic*.,leftmargin=2.4em,resume]
+\item A user holds at least one role. Roles are not removed. Staff who leave are deactivated, after their open inquiries are reassigned, and at least one active admin must remain.
+\end{enumerate}
+
+\section{Entity-relationship design}
+The model has 17 entity types: 16 tables and RESULTS, a supertype with no table of its own. Figure~\ref{fig:overview} shows the entities with their primary keys in Crow's foot notation. Appendix~\ref{app:erd} has every attribute.
+
+\begin{figure}[!htbp]\centering
+\includegraphics[width=0.8\textwidth]{erd_overview.pdf}
+\caption{Entities and relationships. Blue: strong or weak entity; yellow: subtype; purple: associative entity; double border: weak entity}
+\label{fig:overview}
+\end{figure}
+
+\begin{table}[!htbp]\centering\small
+\caption{Relationships and cardinalities}
+\begin{tabularx}{\textwidth}{@{}l l l X@{}}
+\toprule
+Parent & Child & Cardinality & Meaning\\
+\midrule
+contacts & contact\_phones & 1 to 1..N & a contact keeps at least one number\\
+contacts & inquiries & 1 to 1..N & a family can get in touch several times\\
+channels & inquiries & 1 to 0..N & the channel of this contact\\
+consultants & inquiries & 0..1 to 0..N & no consultant while the inquiry waits in the queue\\
+inquiries & students & 1 to 0..N & siblings share an inquiry\\
+courses & classes & 1 to 0..N & identifying relationship\\
+tutors & classes & 1 to 0..N & one tutor per class\\
+students, classes & enrollments & M to N & date and status of each enrollment\\
+question\_types & tests & 1 to 0..N & what a practice set covers\\
+students, tests & attempts & M to N & first attempt only\\
+students & RESULTS & 1 to 0..N & identifying relationship for both subtypes\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Design rationale}
+\textbf{Contacts, inquiries and students are separate.} The person who writes to the center is rarely the person who studies. A family can also return through another channel, so channel and status belong to the inquiry. Conversion is then counted per inquiry, and returning alumni do not distort it.
+
+\textbf{Staff roles are subtypes.} USERS has two overlapping subtypes (circle ``o''), each with its own attribute: \code{subject} for tutors and \code{max\_open\_inquiries} for consultants. A foreign key to \code{tutors} is enough to guarantee that a class is taught by a tutor. Admins have no attribute of their own, so \code{is\_admin} is a flag.
+
+\textbf{Classes are a weak entity.} A class is identified by its course, start month and section number. The section number lets the center open two groups of the same course in one month, or several one-to-one classes with different students.
+
+\textbf{Results are split by kind.} RESULTS has two disjoint subtypes (circle ``d''), stored as two tables. Official results are unique per test date, while two different mocks may be taken on the same day, so the two kinds need different keys. The Hall of Fame reads only official results.
+
+\textbf{Mistakes are stored per attempt.} Each attempt keeps a count of wrong answers, and the set tells which question type it covers. That is enough to follow a student's error rate per type over time. Storing every answer would need a question bank, which the center does not have.
+
+\textbf{The encrypted phone number is a key.} The default mode of \code{aes\_encrypt} gives the same output for the same number, so \code{phone\_enc} can be a primary key and stop two contacts from sharing a number. The cost is that someone who holds the database can see which rows share a value. We accept that at this scale.
+
+\section{Normalization}
+\textbf{First normal form.} Every column holds one value. The phone numbers of a contact are rows in \code{contact\_phones}.
+
+\textbf{Second normal form.} A partial dependency is only possible in tables with a composite key. In each of these, the other columns need the whole key.
+
+\begin{table}[!htbp]\centering\small
+\caption{Tables with a composite key}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+Table & Primary key & Reason\\
+\midrule
+classes & course\_id, start\_month, section\_no & two sections of one course can have different tutors and sizes\\
+enrollments & student\_id + key of classes & date and status describe one student in one class\\
+attempts & student\_id, test\_id & date and wrong count describe one student on one set\\
+official\_results & student\_id, taken\_on & scores belong to one sitting\\
+mock\_results & student\_id, mock\_name, taken\_on & scores belong to one mock on one day\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Third normal form.} No non-key column depends on another non-key column. Table~\ref{tab:fd} lists the functional dependencies. In every row the left side is a candidate key, so all tables are also in BCNF.
+
+{\small
+\begin{longtable}{@{}p{0.19\textwidth} p{0.77\textwidth}@{}}
+\caption{Functional dependencies}\label{tab:fd}\\
+\toprule
+Table & Dependencies\\
+\midrule
+\endfirsthead
+\toprule Table & Dependencies\\ \midrule
+\endhead
+channels & channel\_id $\to$ channel\_name, channel\_type; channel\_name $\to$ channel\_id\\
+users & user\_id $\to$ username, password\_hash, salt, is\_admin, is\_active; username $\to$ user\_id\\
+tutors & user\_id $\to$ subject\\
+consultants & user\_id $\to$ max\_open\_inquiries\\
+contacts & contact\_id $\to$ full\_name, email\_enc\\
+contact\_phones & phone\_enc $\to$ contact\_id\\
+inquiries & inquiry\_id $\to$ contact\_id, channel\_id, assigned\_to, inquired\_on, status\\
+students & student\_id $\to$ inquiry\_id, full\_name, grad\_year, target\_score, status, hof\_consent\\
+courses & course\_id $\to$ course\_name, level; course\_name $\to$ course\_id\\
+classes & (course\_id, start\_month, section\_no) $\to$ tutor\_id, max\_size\\
+enrollments & (student\_id, course\_id, start\_month, section\_no) $\to$ enrolled\_on, status\\
+question\_types & type\_id $\to$ section, type\_name, category; (section, type\_name) $\to$ type\_id\\
+tests & test\_id $\to$ type\_id, test\_name, num\_questions; test\_name $\to$ test\_id\\
+attempts & (student\_id, test\_id) $\to$ taken\_on, wrong\_count\\
+official\_results & (student\_id, taken\_on) $\to$ rw\_score, math\_score\\
+mock\_results & (student\_id, mock\_name, taken\_on) $\to$ rw\_score, math\_score\\
+\bottomrule
+\end{longtable}}
+
+\textbf{One stored value could be derived.} \code{students.status} follows from the student's enrollments. We keep it because student lists filter on it, and only the enrollment triggers change it, so the two cannot drift apart. Seats left, conversion rate, superscore and error rate are computed in views and never stored.
+
+\section{Physical design}
+The full DDL is in Appendix~\ref{app:ddl}. It creates 16 InnoDB tables in \code{utf8mb4}, which stores Vietnamese names correctly.
+
+\subsection{Keys, types and constraints}
+\begin{itemize}
+\item Natural keys are used where the rule itself is the key: one attempt per student and set, one official result per test date. Other tables use an auto-increment key.
+\item Integer types match the domain. A class has at most 30 seats, so \code{max\_size} is \code{tinyint}. Fixed lists such as statuses are \code{enum}.
+\item Foreign keys restrict deletes, so students and scores cannot lose their parent rows. The one exception is \code{contact\_phones}, which is deleted with its contact.
+\item Check constraints cover score ranges, the first day of the month in \code{start\_month}, class size, and the rule that an inquiry past ``new'' has a consultant.
+\end{itemize}
+
+\subsection{Triggers}
+Triggers cover the rules that a check constraint cannot see, because they compare an old value with a new one or read another table.
+
+\begin{table}[!htbp]\centering\small
+\caption{Trigger groups (\code{sql/03\_triggers.sql})}
+\begin{tabularx}{\textwidth}{@{}l X l@{}}
+\toprule
+Table & What the triggers do & Rules\\
+\midrule
+inquiries & allow only valid status changes; keep closed inquiries with their consultant & R3, R4\\
+students & accept a student only from a consulted inquiry & R6\\
+classes & require an active tutor; keep \code{max\_size} at or above the number enrolled & R7, R8\\
+enrollments & lock the class, count seats and reject when full; update \code{students.status} & R8, R9\\
+attempts, tests & keep \code{wrong\_count} within the set size; lock a set's size once it has attempts & R10\\
+contact\_phones & keep the last phone number of a contact & R1\\
+users, tutors, consultants & block the removal of a role & R13\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Stored procedures}
+Each procedure below is one business operation. Those with several steps run in a transaction and roll back as a whole.
+
+\begin{table}[!htbp]\centering\small
+\caption{Main stored procedures (\code{sql/04\_procedures.sql})}
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+Procedure & Purpose\\
+\midrule
+\code{sp\_create\_inquiry} & finds the contact by phone number or creates one, then adds the inquiry\\
+\code{sp\_claim\_inquiry} & gives a waiting inquiry to the first consultant who claims it, within the cap\\
+\code{sp\_assign\_inquiry} & lets the admin assign or move an open inquiry\\
+\code{sp\_set\_inquiry\_status} & marks an inquiry consulted or dropped, for the consultant who holds it\\
+\code{sp\_enroll\_inquiry} & creates the students, enrolls them and closes the inquiry\\
+\code{sp\_enroll\_existing} & enrolls a current student or an alumnus in another class\\
+\code{sp\_withdraw\_student}, \code{sp\_complete\_class} & end an enrollment early, or finish a whole class\\
+\code{sp\_create\_user}, \code{sp\_set\_user\_active} & create an account with its roles; deactivate or reactivate it\\
+\code{sp\_login}, \code{sp\_set\_password} & check or change a password without showing the hash to the app\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Two operations need care when users act at the same time. Claiming locks the consultant's row before counting open inquiries, so two quick claims cannot pass the cap. Enrolling locks the class row before counting seats, so the last seat is sold once.
+
+\subsection{Views}
+Eight views feed the reports and the Hall of Fame. Four of them use window functions to compare a period or a drill with the one before it, keep a running total, or rank question types.
+
+\begin{table}[!htbp]\centering\small
+\caption{Reporting views (\code{sql/02\_views\_indexes.sql})}
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+View & Content\\
+\midrule
+\code{v\_class\_roster} & enrolled students and seats left in each class\\
+\code{v\_channel\_conversion} & inquiries, enrollments and conversion rate per channel\\
+\code{v\_inquiry\_stats} & inquiries per channel by day, month and year, with the change from the previous period (\code{lag})\\
+\code{v\_channel\_course\_sales} & enrollments per course and channel\\
+\code{v\_new\_students\_monthly} & new students per month with a running total (\code{sum ... over})\\
+\code{v\_type\_progress} & error rate of each drill and the change from the previous drill of that type\\
+\code{v\_type\_weakness} & question types of each student ranked by error rate (\code{rank})\\
+\code{v\_hall\_of\_fame} & names and superscores of students with consent\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Indexes}
+InnoDB already indexes primary, unique and foreign keys. We add five secondary indexes, each for a query the app runs often.
+
+\begin{table}[!htbp]\centering\small
+\caption{Secondary indexes}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+Index & Columns & Query\\
+\midrule
+\code{idx\_inq\_status\_date} & status, inquired\_on & inquiry list filtered by status, sorted by date\\
+\code{idx\_inq\_consultant\_status} & assigned\_to, status & a consultant's open inquiries, and the cap check\\
+\code{idx\_inq\_channel\_date} & channel\_id, inquired\_on, status & inquiries of one channel over a period\\
+\code{idx\_contacts\_name} & full\_name & search contacts by name\\
+\code{idx\_students\_name} & full\_name & search students by name\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+At the center's real size most queries are fast without these indexes. Activity 4 therefore compares execution plans and timings on the real size and on a copy ten times larger.
+
+\subsection{Partitioning}
+No table is partitioned. The largest table, \code{attempts}, has under 40,000 rows, which its primary key handles well. MySQL also does not support foreign keys on partitioned InnoDB tables, and every unique key must include the partitioning column. Partitioning \code{attempts} by date would remove its foreign keys and let a student record the same set twice.
+
+\section{Security design}\label{sec:security}
+The Flask app connects through five MySQL accounts, one for each kind of work. Every page uses the account of its role, so a mistake in one page cannot reach data outside that role.
+
+\begin{table}[!htbp]\centering\small
+\caption{Database roles}
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+Role & Rights\\
+\midrule
+\code{satrack\_auth} & run the login procedure and read the staff list, which has no password data\\
+\code{satrack\_public} & read \code{v\_hall\_of\_fame} only\\
+\code{satrack\_consultant} & read and edit contacts and inquiries; enroll through procedures; no access to practice or scores\\
+\code{satrack\_tutor} & manage practice sets, attempts and scores; no access to contacts or inquiries\\
+\code{satrack\_admin} & manage accounts, classes and lists, and read reports; no access to phone numbers, emails or password hashes\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Encryption.} Phone numbers and emails are stored with \code{aes\_encrypt}. The key is in a local \code{.env} file that is never committed.
+
+\textbf{Passwords.} Each password is hashed with SHA-256 through \code{sha2} and a random salt per user. That is reasonable for a small internal tool. A production system would use a slow hash such as bcrypt.
+
+\textbf{SQL injection.} The app sends every value as a parameter of a prepared statement. Column names for sorting come from a fixed list in the code.
+
+\textbf{Limits.} The app logs in to MySQL by role, so MySQL trusts the user id that the app sends. Any tutor can record practice and scores for any student, which suits a center where tutors cover for each other.
+
+\section{Task division and project plan}
+\begin{table}[!htbp]\centering\small
+\caption{Responsibilities}
+\begin{tabularx}{\textwidth}{@{}>{\fontencoding{T5}\selectfont}l X@{}}
+\toprule
+Member & Work\\
+\midrule
+Phùng Gia Khánh & Database, security and performance: schema deployment, views, triggers, procedures, sample data, MySQL roles and encryption, index measurements\\
+Trần Minh Phú & Web application and testing: login, pages for each role, reports with charts, Hall of Fame, constraint and end-to-end tests, slides\\
+Trần Chí Minh & Documentation: requirements, ERD, normalization, this document, README, fresh-clone check, final report\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+All three members review the schema, rehearse the demo and answer questions in the presentation.
+
+\begin{table}[!htbp]\centering\small
+\caption{Timeline, December 2026 (\ms\ marks a deadline)}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}l >{\fontencoding{T5}\selectfont}l *{10}{>{\centering\arraybackslash}p{0.48cm}}@{}}
+\toprule
+Activity & Owner & 19 & 20 & 21 & 22 & 23 & 24 & 25 & 26 & 27 & 28\\
+\midrule
+A1 Conceptual and logical design & Minh, Khánh & \g & \g & \g & \g & \g & \g & \ms & & &\\
+A2 Physical implementation & Khánh & & & & & \g & \g & \g & \g & &\\
+\quad Security configuration & Khánh & & & & & & \g & \g & \g & &\\
+\quad Web application & Phú & & & & & \g & \g & \g & \g & \g &\\
+A3 Verification and validation & Phú & & & & & & & \g & \g & \g &\\
+A4 Performance testing & Khánh & & & & & & & \g & \g & \g &\\
+\quad Report, README, fresh-clone check & Minh & & & & & & & \g & \g & \ms &\\
+\quad Slides and rehearsal & Phú, all & & & & & & & & \g & \ms &\\
+A5 Final presentation & All & & & & & & & & & & \ms\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Sample data}
+\code{scripts/generate\_data.py} uses Python Faker with a fixed random seed, so the same command always gives the same data. The data is invented and contains no real person.
+
+\begin{enumerate}
+\item \code{sql/06\_seed\_reference.sql} loads five channels, four courses and 32 question types.
+\item The script simulates January 2022 to December 2026 month by month. Inquiries arrive with seasonal peaks. Consultants claim them, and about a third lead to an enrollment.
+\item Inquiries, enrollments and class endings go through the stored procedures, so the triggers check them as in daily use.
+\item Each student takes practice sets with an error rate that falls over time, then up to four mocks and one to three official tests. These rows are inserted in batches of 1,000.
+\end{enumerate}
+
+At the center's real size this gives 755 inquiries, 256 students and 38,762 practice attempts. The same script with \code{{-}{-}scale 10} builds the larger copy for Activity 4: 7,555 inquiries, 2,591 students and 392,630 attempts.
+
+\section{Response to peer review}
+Team Vinbnb reviewed our first design in GitHub issue \#1. We checked each suggestion against how a small online center works and changed the design where it showed a real flaw.
+
+While building the schema we also found one flaw of our own. The first key of \code{classes} was course and start month, which allowed one class per course per month and made one-to-one classes impossible for two students at once. Adding \code{section\_no} fixes this.
+
+
+{\small\renewcommand{\arraystretch}{1.05}
+\begin{longtable}{@{}r >{\RaggedRight\arraybackslash}p{0.28\textwidth} l >{\RaggedRight\arraybackslash}p{0.54\textwidth}@{}}
+\toprule
+\# & Suggestion & Decision & Our response \\
+\midrule
+\endhead
+1 & \code{sat\_results} key blocks two mocks on one day & Fix & RESULTS is now a supertype with \code{official\_results} (key \code{student\_id, taken\_on}) and \code{mock\_results} (key \code{student\_id, mock\_name, taken\_on}). \\
+2 & No guardian table in the ERD & Fix & README corrected: the guardian is the \code{contacts} record, usually a parent. \\
+3 & MySQL's default AES is ECB, with no IV & Fix & We use the default \code{aes\_encrypt} and corrected the README. The same number always encrypts to the same value, so \code{phone\_enc} is now the key of \code{contact\_phones} and catches duplicates; \code{phone\_hash} is removed. \\
+4 & Reword ``waiting for advice in lab'' & Fix & Out-of-scope list rewritten. \\
+5 & Does a returning student get a new row? & Clarify & No. The same row goes from alumni back to active and gets a new enrollment; no new inquiry is created. \\
+6 & Per-user MySQL accounts or \code{set role}? & Clarify & Neither. There is one fixed MySQL account per role, and Flask runs each page through the account of its role. \\
+7 & 37,500 attempts is too few to show index gains & Keep & That is the real size, and the report says so. A 10× copy is used only to show the effect of indexes. \\
+8 & Add \code{inquiry\_status\_history} for waiting time and status changes & Skip & We only need conversion per channel. With a few dozen inquiries, waiting time would not change any decision. The shared queue (oldest first, admin assigns after a day) keeps inquiries from being forgotten. \\
+9 & Keep the previous consultant on reassignment & Skip & With one or two consultants, reassignment is rare and admin-only, and no report needs the previous handler. \\
+10 & Views for stale inquiries and response time & Skip & Same reason as \#8. The queue page highlights inquiries older than a day without any schema change. \\
+11 & Group sets need mistakes per type (\code{parent\_type\_id}) & Skip & Group sets are timed section practice. Weak types come from single-type drills. \\
+12 & Replace SHA2 and salt with bcrypt & Skip & This is a small internal tool with a handful of staff accounts. SHA2 with a salt is acceptable here, and we note bcrypt for production. \\
+13 & Add \code{referred\_by\_student\_id} & Skip & Referrers are not always in the database and receive no reward. The referral channel already measures how well referrals work. \\
+14 & Track ad spend per channel & Skip & Out of scope. Course sales per channel come from existing data through \code{v\_channel\_course\_sales}. \\
+\bottomrule
+\end{longtable}
+}
+
+\clearpage
+\appendix
+\section{Detailed ERD}\label{app:erd}
+\begin{center}
+\includegraphics[width=0.94\textwidth,height=0.86\textheight,keepaspectratio]{erd.pdf}
+\end{center}
+
+\clearpage
+\section{DDL}\label{app:ddl}
+\subsection{Tables and constraints (\code{sql/01\_schema.sql})}
+\lstinputlisting{../../sql/01_schema.sql}
+\subsection{Indexes and views (\code{sql/02\_views\_indexes.sql})}
+\lstinputlisting{../../sql/02_views_indexes.sql}
+\end{document}
