@@ -1,7 +1,7 @@
 """Database access. Each app role has its own MySQL account and connection pool."""
 import os
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
 
 from mysql.connector import pooling
 
@@ -23,6 +23,12 @@ class InputError(ValueError):
     """A form value the user can correct."""
 
 
+def local_offset():
+    """This computer's UTC offset, so curdate() in MySQL and today's date agree."""
+    offset = datetime.now().astimezone().strftime("%z")
+    return f"{offset[:3]}:{offset[3:]}"
+
+
 @contextmanager
 def connection(role):
     if role not in _pools:
@@ -30,7 +36,7 @@ def connection(role):
             pool_name=f"satrack_{role}", pool_size=5, pool_reset_session=True, use_pure=True,
             host=os.environ["DB_HOST"], port=int(os.environ["DB_PORT"]), database="satrack",
             user=f"app_{role}", password=os.environ[f"APP_{role.upper()}_PASSWORD"],
-            charset="utf8mb4", collation="utf8mb4_0900_ai_ci")
+            charset="utf8mb4", collation="utf8mb4_0900_ai_ci", time_zone=local_offset())
     conn = _pools[role].get_connection()
     try:
         yield conn

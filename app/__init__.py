@@ -23,7 +23,6 @@ def create_app():
     app.context_processor(lambda: {"today": date.today()})
     app.jinja_env.globals["csrf_token"] = auth.csrf_token
     app.add_template_filter(lambda d: d.strftime("%d %b %Y") if d else "", "day")
-    app.add_template_filter(lambda d: d.strftime("%b %Y") if d else "", "month")
     for module in (public, auth, consultant, tutor, admin):
         app.register_blueprint(module.bp)
 

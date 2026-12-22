@@ -17,7 +17,7 @@
       {% if 'admin' in g.user.roles %}<div class="d-flex flex-wrap align-items-center"><span class="nav-group">Admin</span>
         {{ link('admin.dashboard', 'Reports') }}{{ link('admin.inquiries', 'Assign') }}{{ link('admin.classes', 'Classes') }}
         {{ link('admin.lists', 'Courses', name='courses') }}{{ link('admin.lists', 'Channels', name='channels') }}
-        {{ link('admin.lists', 'Question types', name='question-types') }}{{ link('admin.users', 'Accounts') }}</div>{% endif %}
+        {{ link('admin.lists', 'Question types', name='question-types') }}{{ link('admin.hall_of_fame', 'Hall of Fame') }}{{ link('admin.users', 'Accounts') }}</div>{% endif %}
       {% if 'consultant' in g.user.roles %}<div class="d-flex flex-wrap align-items-center"><span class="nav-group">Consultant</span>
         {{ link('consultant.inquiries', 'Inquiries') }}{{ link('consultant.students', 'Enrollment') }}</div>{% endif %}
       {% if 'tutor' in g.user.roles %}<div class="d-flex flex-wrap align-items-center"><span class="nav-group">Tutor</span>

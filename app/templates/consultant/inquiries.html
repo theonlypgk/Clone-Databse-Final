@@ -11,7 +11,7 @@
 <form class="panel row g-2 align-items-end mx-0">
   <div class="col-md-3"><label class="form-label" for="q">Name or phone</label><input class="form-control" id="q" name="q" value="{{ request.args.get('q', '') }}"></div>
   <div class="col-md-2"><label class="form-label" for="status">Status</label><select class="form-select" id="status" name="status"><option value="">Any</option>
-    {% for s in ('new', 'consulted', 'enrolled', 'dropped') %}<option{{ ' selected' if request.args.get('status') == s }}>{{ s }}</option>{% endfor %}</select></div>
+    {% for s in ('new', 'consulted', 'enrolled', 'dropped', 'no_reply') %}<option{{ ' selected' if request.args.get('status') == s }}>{{ s }}</option>{% endfor %}</select></div>
   <div class="col-md-2"><label class="form-label" for="channel">Channel</label><select class="form-select" id="channel" name="channel"><option value="">Any</option>
     {% for c in channels %}<option value="{{ c.channel_id }}"{{ ' selected' if request.args.get('channel') == c.channel_id | string }}>{{ c.channel_name }}</option>{% endfor %}</select></div>
   <div class="col-md-2"><label class="form-label" for="owner">Consultant</label><select class="form-select" id="owner" name="owner"><option value="">Any</option><option value="queue"{{ ' selected' if request.args.get('owner') == 'queue' }}>In the queue</option>
@@ -26,7 +26,7 @@
   <thead><tr><th>Date</th><th>Contact</th><th>Channel</th><th>Status</th><th>Consultant</th><th></th></tr></thead><tbody>
   {% for i in inquiries %}{% set waiting = i.status == 'new' and not i.assigned_to %}
   <tr{% if waiting and i.age > 1 %} class="late"{% endif %}><td>{{ i.inquired_on | day }}</td>
-    <td><a href="{{ url_for('.inquiry', inquiry_id=i.inquiry_id) }}">{{ i.full_name }}</a></td><td>{{ i.channel_name }}</td><td>{{ status(i.status) }}</td>
+    <td><a href="{{ url_for('.inquiry', inquiry_id=i.inquiry_id) }}">{{ i.full_name or "deleted contact" }}</a></td><td>{{ i.channel_name }}</td><td>{{ status(i.status) }}</td>
     <td>{{ i.consultant or ('waiting ' ~ i.age ~ (' day' if i.age == 1 else ' days')) }}</td>
     <td class="text-end">{% if waiting %}<form class="inline" method="post" action="{{ url_for('.inquiry_action', inquiry_id=i.inquiry_id, action='claim') }}">{{ csrf() }}<button class="btn btn-sm btn-primary">Claim</button></form>{% endif %}</td></tr>
   {% else %}<tr><td colspan="6">No inquiries match.</td></tr>{% endfor %}</tbody></table></div>

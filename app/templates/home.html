@@ -11,8 +11,8 @@
 <p class="text-secondary">Superscore: best Reading and Writing plus best Math from official SAT sittings, listed by the month of the latest one.</p>
 {% for month, students in months %}
 <div class="panel"><h2>{{ month.strftime("%B %Y") }}</h2>
-  <table class="table table-sm"><thead><tr><th>Student</th><th class="num">Reading and Writing</th><th class="num">Math</th><th class="num">Superscore</th></tr></thead>
-  <tbody>{% for s in students %}<tr><td>{{ s.full_name }}</td><td class="num">{{ s.best_rw }}</td><td class="num">{{ s.best_math }}</td><td class="num fw-bold">{{ s.superscore }}</td></tr>{% endfor %}</tbody></table>
+  <table class="table table-sm"><thead><tr><th>Student</th><th class="num">Superscore</th></tr></thead>
+  <tbody>{% for s in students %}<tr><td>{{ s.full_name }}</td><td class="num fw-bold">{{ s.superscore }}</td></tr>{% endfor %}</tbody></table>
 </div>
 {% else %}<div class="panel">No official results yet.</div>{% endfor %}
 {% endblock %}

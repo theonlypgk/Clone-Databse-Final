@@ -18,7 +18,7 @@ a { color: var(--accent-dark); }
 .chart-box { position: relative; height: 270px; }
 .status { font-size: .78rem; padding: .15rem .5rem; border-radius: 1rem; background: #e6ebef; white-space: nowrap; }
 .status-new { background: #dcebfa; } .status-consulted { background: #fdeecb; }
-.status-enrolled, .status-active, .status-studying { background: #d6f0dd; } .status-dropped, .status-withdrawn { background: #f6dcdc; }
+.status-enrolled, .status-active { background: #d6f0dd; } .status-dropped, .status-no_reply { background: #f6dcdc; }
 .w-code { width: 6rem; } .w-short { width: 8.5rem; }
 td:first-child { white-space: nowrap; }
 .form-check-input { border-color: #7d8d9b; }

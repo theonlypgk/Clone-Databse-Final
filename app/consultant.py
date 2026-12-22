@@ -18,17 +18,16 @@ def key():
 
 
 def open_classes():
-    """Classes with a free seat that started at most three months ago."""
+    """Classes that have not started and still have a seat."""
     return db.rows("consultant", """
-        select course_id, course_name, start_month, section_no, tutor, seats_left from v_class_roster
-        where seats_left > 0 and start_month > curdate() - interval 3 month
-        order by start_month, course_name, section_no""")
+        select course_id, course_name, subject, start_date, section_no, tutor, fee, seats_left from v_class_roster
+        where seats_left > 0 and start_date > curdate() order by start_date, course_name, section_no""")
 
 
 def class_key(form, name):
     try:
-        course, month, section = (form.get(name) or "").split("|")
-        return int(course), date.fromisoformat(month), int(section)
+        course, start, section = (form.get(name) or "").split("|")
+        return int(course), date.fromisoformat(start), int(section)
     except ValueError:
         raise db.InputError("Choose a class.") from None
 
@@ -51,7 +50,7 @@ def inquiries():
             where.append("""i.contact_id in (select contact_id from contact_phones
                                              where phone_enc = aes_encrypt(%s, %s))""")
             params += [normal, key()]
-    if args.get("status") in ("new", "consulted", "enrolled", "dropped"):
+    if args.get("status") in ("new", "consulted", "enrolled", "dropped", "no_reply"):
         where.append("i.status = %s")
         params.append(args["status"])
     if args.get("channel", type=int):
@@ -72,12 +71,12 @@ def inquiries():
     sort = args.get("sort") if args.get("sort") in SORTS else ("oldest" if owner == "queue" else "newest")
     page = max(args.get("page", 1, type=int), 1)
     total = db.row("consultant", f"""select count(*) as n from inquiries i
-        join contacts c on c.contact_id = i.contact_id where {condition}""", params)["n"]
+        left join contacts c on c.contact_id = i.contact_id where {condition}""", params)["n"]
     found = db.rows("consultant", f"""
         select i.*, c.full_name, ch.channel_name, s.username as consultant,
                datediff(curdate(), i.inquired_on) as age
         from inquiries i
-        join contacts c  on c.contact_id  = i.contact_id
+        left join contacts c  on c.contact_id  = i.contact_id
         join channels ch on ch.channel_id = i.channel_id
         left join v_staff s on s.user_id  = i.assigned_to
         where {condition} order by {SORTS[sort]} limit %s offset %s""",
@@ -115,9 +114,9 @@ def new_inquiry():
 def inquiry(inquiry_id):
     item = db.row("consultant", """
         select i.*, c.full_name, cast(aes_decrypt(c.email_enc, %s) as char) as email,
-               ch.channel_name, s.username as consultant
+               ch.channel_name, s.username as consultant, datediff(curdate(), i.inquired_on) as age
         from inquiries i
-        join contacts c  on c.contact_id  = i.contact_id
+        left join contacts c  on c.contact_id  = i.contact_id
         join channels ch on ch.channel_id = i.channel_id
         left join v_staff s on s.user_id  = i.assigned_to
         where i.inquiry_id = %s""", (key(), inquiry_id)) or abort(404)
@@ -150,22 +149,23 @@ def inquiry_action(inquiry_id, action):
         db.execute("consultant", "update inquiries set channel_id = %s, inquired_on = %s where inquiry_id = %s",
                    (db.number(form, "channel_id", "Channel", 1, 127), db.day(form, "inquired_on", "Date"), inquiry_id))
         flash("Inquiry saved.", "success")
-    elif action == "delete":
-        db.call("consultant", "sp_delete_inquiry", inquiry_id)
-        flash("Inquiry deleted.", "success")
-        return redirect(url_for(".inquiries"))
+    elif action == "no-reply":
+        db.call("consultant", "sp_close_unanswered", inquiry_id, user)
+        flash("Closed without a reply. A contact with no other inquiry has been deleted.", "success")
     elif action == "enroll":
         people = []
         for n in ("1", "2", "3"):
             if not (form.get("full_name" + n) or "").strip():
                 continue
-            course, month, section = class_key(form, "class" + n)
+            chosen = [class_key(form, "class" + n)]
+            if form.get("extra" + n):
+                chosen.append(class_key(form, "extra" + n))
             people.append({
                 "full_name": db.text(form, "full_name" + n, "Student name"),
                 "grad_year": db.number(form, "grad_year" + n, "Graduation year", 2020, 2040),
                 "target_score": db.number(form, "target_score" + n, "Target score", 400, 1600, False, 10),
                 "hof_consent": int("hof_consent" + n in form),
-                "course_id": course, "start_month": month.isoformat(), "section_no": section})
+                "classes": [{"course_id": c, "start_date": d.isoformat(), "section_no": s} for c, d, s in chosen]})
         db.call("consultant", "sp_enroll_inquiry", inquiry_id, user, json.dumps(people), date.today())
         flash(f"Enrolled {len(people)} student{'s' if len(people) > 1 else ''}.", "success")
     else:
@@ -234,9 +234,9 @@ def student(student_id):
         elif action == "enroll":
             db.call("consultant", "sp_enroll_existing", student_id, *class_key(form, "class"), date.today())
             flash("Enrolled in the class.", "success")
-        elif action == "withdraw":
-            db.call("consultant", "sp_withdraw_student", student_id, *class_key(form, "class"))
-            flash("Withdrawn from the class.", "success")
+        elif action == "remove":
+            db.call("consultant", "sp_remove_student", student_id, *class_key(form, "class"))
+            flash("Removed from the class.", "success")
         else:
             abort(400)
         return redirect(url_for(".student", student_id=student_id))
@@ -246,7 +246,9 @@ def student(student_id):
         join contacts c  on c.contact_id = i.contact_id
         join channels ch on ch.channel_id = i.channel_id
         where s.student_id = %s""", (student_id,)) or abort(404)
-    enrolled = db.rows("consultant", """select e.*, co.course_name from enrollments e
+    enrolled = db.rows("consultant", """select e.*, co.course_name, cl.ended_on from enrollments e
                                         join courses co on co.course_id = e.course_id
-                                        where student_id = %s order by start_month desc""", (student_id,))
+                                        join classes cl on cl.course_id = e.course_id and cl.start_date = e.start_date
+                                                       and cl.section_no = e.section_no
+                                        where student_id = %s order by e.start_date desc""", (student_id,))
     return render_template("consultant/student.html", item=item, enrollments=enrolled, classes=open_classes())

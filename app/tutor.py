@@ -14,29 +14,48 @@ PAGE = 25
 @role_required("tutor")
 def classes():
     return render_template("tutor/classes.html", classes=db.rows(
-        "tutor", "select * from v_class_roster where tutor_id = %s order by start_month desc, course_name, section_no",
+        "tutor", "select * from v_class_roster where tutor_id = %s order by start_date desc, course_name, section_no",
         (g.user["user_id"],)))
 
 
-@bp.get("/classes/<int:course_id>/<month>/<int:section_no>")
-@role_required("tutor")
-def roster(course_id, month, section_no):
+def class_slot(course_id, start, section_no):
     try:
-        slot = (course_id, date.fromisoformat(month), section_no)
+        return course_id, date.fromisoformat(start), section_no
     except ValueError:
         abort(404)
-    item = db.row("tutor", """select * from v_class_roster
-                              where course_id = %s and start_month = %s and section_no = %s""", slot) or abort(404)
+
+
+@bp.get("/classes/<int:course_id>/<start>/<int:section_no>")
+@role_required("tutor")
+def roster(course_id, start, section_no):
+    slot = class_slot(course_id, start, section_no)
+    item = db.row("tutor", """select * from v_class_roster where course_id = %s and start_date = %s
+                              and section_no = %s and tutor_id = %s""", (*slot, g.user["user_id"])) or abort(404)
     return render_template("tutor/roster.html", item=item, students=db.rows("tutor", """
-        select s.*, e.enrolled_on, e.status as enrollment_status from enrollments e
+        select s.*, e.enrolled_on from enrollments e
         join students s on s.student_id = e.student_id
-        where e.course_id = %s and e.start_month = %s and e.section_no = %s order by s.full_name""", slot))
+        where e.course_id = %s and e.start_date = %s and e.section_no = %s order by s.full_name""", slot))
+
+
+@bp.post("/classes/<int:course_id>/<start>/<int:section_no>/end")
+@role_required("tutor")
+def end_class(course_id, start, section_no):
+    db.call("tutor", "sp_end_class", g.user["user_id"], *class_slot(course_id, start, section_no), date.today())
+    flash("Class ended. Students with no other class are now alumni.", "success")
+    return redirect(url_for(".classes"))
+
+
+# A tutor works only with students of their own classes
+MINE = """exists (select 1 from enrollments e
+                  join classes cl on cl.course_id = e.course_id and cl.start_date = e.start_date
+                                 and cl.section_no = e.section_no
+                  where e.student_id = students.student_id and cl.tutor_id = %s)"""
 
 
 @bp.get("/students")
 @role_required("tutor")
 def students():
-    where, params = ["true"], []
+    where, params = [MINE], [g.user["user_id"]]
     if request.args.get("q", "").strip():
         where.append("full_name like %s")
         params.append(db.like(request.args["q"].strip()))
@@ -59,7 +78,8 @@ def student(student_id):
     if request.method == "POST":
         flash(save_result(student_id, request.form), "success")
         return redirect(url_for(".student", student_id=student_id, type=request.form.get("type") or None))
-    item = db.row("tutor", "select * from students where student_id = %s", (student_id,)) or abort(404)
+    item = db.row("tutor", f"select * from students where student_id = %s and {MINE}",
+                  (student_id, g.user["user_id"])) or abort(404)
     me = (student_id,)
     progress = db.rows("tutor", """select * from v_type_progress where student_id = %s
                                    order by taken_on, test_id""", me)
@@ -79,48 +99,38 @@ def student(student_id):
                                      join tests t on t.test_id = a.test_id
                                      join question_types q on q.type_id = t.type_id
                                      where student_id = %s order by taken_on desc, test_id desc limit 15""", me),
-        open_tests=db.rows("tutor", """select t.test_id, t.test_name, t.num_questions from tests t
-                                       where not exists (select 1 from attempts a
-                                                         where a.test_id = t.test_id and a.student_id = %s)
-                                       order by t.test_name""", me))
+        open_tests=db.rows("tutor", """
+            select t.test_id, t.test_name, t.num_questions from tests t
+            join question_types q on q.type_id = t.type_id
+            where not exists (select 1 from attempts a where a.test_id = t.test_id and a.student_id = %s)
+              and exists (select 1 from enrollments e
+                          join classes cl on cl.course_id = e.course_id and cl.start_date = e.start_date
+                                         and cl.section_no = e.section_no
+                          join courses c  on c.course_id = e.course_id
+                          where e.student_id = %s and cl.tutor_id = %s and c.subject in (q.section, 'both'))
+            order by t.test_name""", (student_id, student_id, g.user["user_id"])))
 
 
 def save_result(student_id, form):
-    action = form.get("action")
-    if action == "add-attempt":
-        db.execute("tutor", "insert into attempts (student_id, test_id, taken_on, wrong_count) values (%s, %s, %s, %s)",
-                   (student_id, db.number(form, "test_id", "Practice set", 1, 2**31 - 1),
-                    db.day(form, "taken_on", "Date"), db.number(form, "wrong_count", "Wrong answers", 0, 100)))
-        return "Attempt saved."
-    if action == "edit-attempt":
-        db.execute("tutor", "update attempts set wrong_count = %s where student_id = %s and test_id = %s",
-                   (db.number(form, "wrong_count", "Wrong answers", 0, 100), student_id,
-                    db.number(form, "test_id", "Practice set", 1, 2**31 - 1)))
-        return "Attempt saved."
-    if action == "delete-attempt":
-        db.execute("tutor", "delete from attempts where student_id = %s and test_id = %s",
-                   (student_id, db.number(form, "test_id", "Practice set", 1, 2**31 - 1)))
-        return "Attempt deleted."
-    if action in ("add-mock", "add-official"):
-        scores = (db.day(form, "taken_on", "Date"),
-                  db.number(form, "rw_score", "Reading and Writing", 200, 800, step=10),
-                  db.number(form, "math_score", "Math", 200, 800, step=10))
-        if action == "add-mock":
-            db.execute("tutor", """insert into mock_results (student_id, mock_name, taken_on, rw_score, math_score)
-                                   values (%s, %s, %s, %s, %s)""",
-                       (student_id, db.text(form, "mock_name", "Mock name", limit=80), *scores))
+    action, who = form.get("action"), (g.user["user_id"], student_id)
+    if action in ("add-attempt", "edit-attempt", "delete-attempt"):
+        test = db.number(form, "test_id", "Practice set", 1, 2**31 - 1)
+        wrong = None if action == "delete-attempt" else db.number(form, "wrong_count", "Wrong answers", 0, 100)
+        if action == "add-attempt":
+            db.call("tutor", "sp_record_attempt", *who, test, db.day(form, "taken_on", "Date"), wrong)
         else:
-            db.execute("tutor", """insert into official_results (student_id, taken_on, rw_score, math_score)
-                                   values (%s, %s, %s, %s)""", (student_id, *scores))
+            db.call("tutor", "sp_correct_attempt", *who, test, wrong)
+        return "Attempt deleted." if wrong is None else "Attempt saved."
+    if action in ("add-mock", "add-official", "delete-mock", "delete-official"):
+        mock = db.text(form, "mock_name", "Mock name", limit=80) if action.endswith("mock") else None
+        taken = db.day(form, "taken_on", "Date")
+        if action.startswith("delete"):
+            db.call("tutor", "sp_delete_result", *who, mock, taken)
+            return "Score deleted."
+        db.call("tutor", "sp_record_result", *who, mock, taken,
+                db.number(form, "rw_score", "Reading and Writing", 200, 800, step=10),
+                db.number(form, "math_score", "Math", 200, 800, step=10))
         return "Score saved."
-    if action == "delete-mock":
-        db.execute("tutor", "delete from mock_results where student_id = %s and mock_name = %s and taken_on = %s",
-                   (student_id, form.get("mock_name"), db.day(form, "taken_on", "Date")))
-        return "Score deleted."
-    if action == "delete-official":
-        db.execute("tutor", "delete from official_results where student_id = %s and taken_on = %s",
-                   (student_id, db.day(form, "taken_on", "Date")))
-        return "Score deleted."
     abort(400)
 
 
