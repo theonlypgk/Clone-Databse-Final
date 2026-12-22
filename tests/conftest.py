@@ -1,7 +1,7 @@
 """Tests rebuild the satrack database, then restore the sample data at the end."""
 import os
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import mysql.connector
@@ -63,7 +63,7 @@ def restore_sample_data():
 
 @pytest.fixture()
 def db():
-    """A fresh database with staff, two classes, one drill and one inquiry."""
+    """A fresh database with staff, two classes that start soon, two sets and one inquiry."""
     setup_db.main()
     base = Database(root_connection())
     w = World()
@@ -72,8 +72,9 @@ def db():
     w.minh = create("minh", PASSWORD, False, None, 2)
     w.kp = create("kp", PASSWORD, False, "verbal", 5)
     w.ha = create("ha", PASSWORD, False, "math", None)
-    w.month = date.today().replace(day=1)
-    base.run("insert into classes values (1, %s, 1, %s, 2), (4, %s, 1, %s, 1)", (w.month, w.kp, w.month, w.ha))
+    w.start, w.past = date.today() + timedelta(days=10), date.today() - timedelta(days=60)
+    add_class(base, 1, w.start, w.kp, seats=2)
+    add_class(base, 4, w.start, w.ha, fee=9_000_000, seats=1)
     base.run("insert into tests (type_id, test_name, num_questions) values (1, 'WIC drill 1', 10), (11, 'R59 set A', 5)")
     w.inquiry = inquiry(base)
     base.w = w
@@ -81,13 +82,19 @@ def db():
     base.conn.close()
 
 
-def inquiry(db, phone="0912345678", name="Nguyễn Thị Lan"):
-    return db.call("sp_create_inquiry", name, phone, "lan@example.com", 1, date.today(), KEY, 0, 0)[6]
+def add_class(db, course, start, tutor, section=1, fee=5_000_000, seats=5):
+    db.run("insert into classes values (%s, %s, %s, %s, %s, %s, null)", (course, start, section, tutor, fee, seats))
 
 
-def person(db, name="Nguyễn An", course=1, section=1, **extra):
+def inquiry(db, phone="0912345678", name="Nguyễn Thị Lan", days_ago=0):
+    return db.call("sp_create_inquiry", name, phone, "lan@example.com", 1,
+                   date.today() - timedelta(days=days_ago), KEY, 0, 0)[6]
+
+
+def person(db, name="Nguyễn An", course=1, section=1, start=None, **extra):
+    chosen = {"course_id": course, "start_date": (start or db.w.start).isoformat(), "section_no": section}
     return {"full_name": name, "grad_year": 2028, "target_score": 1400, "hof_consent": 1,
-            "course_id": course, "start_month": db.w.month.isoformat(), "section_no": section, **extra}
+            "classes": [chosen], **extra}
 
 
 @pytest.fixture()

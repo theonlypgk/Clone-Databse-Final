@@ -6,7 +6,7 @@ from datetime import date
 import mysql.connector
 
 from common import root_connection
-from conftest import inquiry, person
+from conftest import add_class, inquiry, person
 from test_procedures import enrolled
 
 
@@ -15,7 +15,7 @@ def race(*calls):
     barrier, results = threading.Barrier(len(calls)), [None] * len(calls)
 
     def work(i, name, args):
-        conn = root_connection()
+        conn = root_connection(autocommit=True)
         cur = conn.cursor()
         barrier.wait()
         try:
@@ -34,7 +34,7 @@ def test_two_consultants_claim_one_inquiry(db):
         item = inquiry(db, f"09000001{n:02}")
         results = race(("sp_claim_inquiry", (item, db.w.kp)), ("sp_claim_inquiry", (item, db.w.minh)))
         assert results.count(None) == 1
-        db.run("update inquiries set status = 'dropped' where inquiry_id = %s", (item,))
+        db.call("sp_delete_inquiry", item)
 
 
 def test_cap_holds_when_claims_overlap(db):
@@ -44,10 +44,11 @@ def test_cap_holds_when_claims_overlap(db):
 
 
 def test_last_seat(db):
-    students = [enrolled(db, person(db, f"S{n}", course=4, section=n + 2))[0]
-                for n in range(4) if not db.run("insert into classes values (4, %s, %s, %s, 1)",
-                                                (db.w.month, n + 2, db.w.kp)) == 0]
-    results = race(*[("sp_enroll_existing", (s, 1, db.w.month, 1, date.today())) for s in students])
+    students = []
+    for n in range(2, 6):
+        add_class(db, 4, db.w.start, db.w.kp, section=n, seats=1)
+        students += enrolled(db, person(db, f"S{n}", course=4, section=n))
+    results = race(*[("sp_enroll_existing", (s, 1, db.w.start, 1, date.today())) for s in students])
     assert results.count(None) == 2
     assert db.one("select seats_left from v_class_roster where course_id = 1") == 0
 

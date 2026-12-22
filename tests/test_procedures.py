@@ -1,21 +1,27 @@
 """Activity 3: business rules in the triggers and stored procedures."""
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
-from conftest import KEY, PASSWORD, inquiry, person
+from conftest import KEY, PASSWORD, add_class, inquiry, person
 
 
-def enrolled(db, *people, phone=None, user=None):
+def enrolled(db, *people, phone=None, user=None, on=None):
     """Create an inquiry, take it to enrolled and return the new student ids."""
     user = user or db.w.kp
     number = phone or "09" + str(10000000 + db.one("select count(*) from inquiries"))
     item = inquiry(db, number)
     db.call("sp_claim_inquiry", item, user)
     db.call("sp_set_inquiry_status", item, user, "consulted")
-    db.call("sp_enroll_inquiry", item, user, json.dumps(people or [person(db)]), date.today())
+    db.call("sp_enroll_inquiry", item, user, json.dumps(people or [person(db)]), on or date.today())
     return [r[0] for r in db.run("select student_id from students where inquiry_id = %s order by 1", (item,))]
+
+
+def past_class(db, course=1, tutor=None, **kw):
+    """A class that has started, with one student who enrolled in time."""
+    add_class(db, course, db.w.past, tutor or db.w.kp, **kw)
+    return enrolled(db, person(db, course=course, start=db.w.past), on=db.w.past - timedelta(days=5))[0]
 
 
 def status(db, item):
@@ -48,8 +54,20 @@ def test_deactivation_rules(db):
     db.call("sp_set_user_active", db.w.minh, False)
     db.fails("active consultant", db.call, "sp_assign_inquiry", db.w.inquiry, db.w.minh)
     db.fails("one active admin", db.call, "sp_set_user_active", db.w.admin, False)
+    db.fails("unfinished classes to a colleague", db.call, "sp_set_user_active", db.w.ha, False)
+    db.run("delete from classes where tutor_id = %s", (db.w.ha,))
     db.call("sp_set_user_active", db.w.ha, False)
-    db.fails("tutor is not active", db.run, "insert into classes values (3, '2026-05-01', 1, %s, 5)", (db.w.ha,))
+    db.fails("tutor is not active", add_class, db, 3, db.w.start, db.w.ha)
+
+
+def test_tutor_must_teach_the_subject(db):
+    db.fails("does not teach", add_class, db, 3, db.w.start, db.w.kp)          # verbal tutor, math course
+    db.fails("does not teach", db.run, "update classes set tutor_id = %s where course_id = 1", (db.w.ha,))
+    db.run("update tutors set subject = 'both' where user_id = %s", (db.w.kp,))
+    add_class(db, 3, db.w.start, db.w.kp)
+    db.fails("unfinished class in the other subject", db.run,
+             "update tutors set subject = 'verbal' where user_id = %s", (db.w.kp,))
+    db.fails("subject is locked", db.run, "update courses set subject = 'math' where course_id = 1")
 
 
 # Contacts and phone numbers -------------------------------------------------------
@@ -95,10 +113,27 @@ def test_status_moves_forward_only(db):
     db.fails("open inquiry", db.call, "sp_assign_inquiry", item, db.w.minh)
 
 
-def test_contact_who_never_answers_can_be_dropped(db):
-    db.call("sp_claim_inquiry", db.w.inquiry, db.w.kp)
-    db.call("sp_set_inquiry_status", db.w.inquiry, db.w.kp, "dropped")
-    assert status(db, db.w.inquiry) == "dropped"
+def test_no_reply(db):
+    item, user = db.w.inquiry, db.w.kp
+    db.fails("Only the consultant in charge", db.call, "sp_close_unanswered", item, user)
+    db.call("sp_claim_inquiry", item, user)
+    db.fails("not allowed", db.call, "sp_set_inquiry_status", item, user, "dropped")
+    db.run("update inquiries set inquired_on = curdate() - interval 13 day")
+    db.fails("Wait 14 days", db.call, "sp_close_unanswered", item, user)
+    db.run("update inquiries set inquired_on = curdate() - interval 14 day")
+    db.call("sp_close_unanswered", item, user)
+    assert db.run("select contact_id, channel_id, status from inquiries") == [(None, 1, "no_reply")]
+    assert db.one("select count(*) from contacts") == db.one("select count(*) from contact_phones") == 0
+    inquiry(db)                                            # the same person writes again
+    assert db.one("select count(*) from contacts") == 1
+
+
+def test_no_reply_keeps_a_contact_with_other_inquiries(db):
+    late = inquiry(db, days_ago=20)
+    db.call("sp_claim_inquiry", late, db.w.kp)
+    db.call("sp_close_unanswered", late, db.w.kp)
+    assert db.one("select contact_id from inquiries where inquiry_id = %s", (late,)) == 1
+    assert db.one("select count(*) from contacts") == 1
 
 
 def test_claim_rules(db):
@@ -151,47 +186,94 @@ def test_enrollment_needs_a_consulted_inquiry(db):
              "insert into students (inquiry_id, full_name, grad_year) values (%s, 'X', 2028)", (db.w.inquiry,))
 
 
-def test_two_private_classes_in_one_month(db):
-    db.run("insert into classes values (4, %s, 2, %s, 1)", (db.w.month, db.w.kp))
+def test_two_private_classes_on_one_day(db):
+    add_class(db, 4, db.w.start, db.w.kp, section=2, seats=1)
     enrolled(db, person(db, "An", course=4), person(db, "Bảo", course=4, section=2))
     assert db.one("select sum(seats_left) from v_class_roster where course_id = 4") == 0
 
 
-def test_capacity(db):
+def test_math_and_verbal_are_two_enrollments(db):
+    add_class(db, 3, db.w.start, db.w.ha, fee=6_000_000)
+    both = person(db)
+    both["classes"] += person(db, course=3)["classes"]
+    student, = enrolled(db, both)
+    assert db.one("select count(*) from enrollments where student_id = %s", (student,)) == 2
+    assert db.one("select sum(revenue) from v_channel_course_sales") == 11_000_000
+    db.fails("at least one class", enrolled, db, person(db, classes=[]))
+
+
+def test_capacity_and_removal(db):
     a, b = enrolled(db, person(db, "An"), person(db, "Bảo"))
     c, = enrolled(db, person(db, "Chi", course=4))
-    slot = (1, db.w.month, 1)
+    slot = (1, db.w.start, 1)
     db.fails("class is full", db.call, "sp_enroll_existing", c, *slot, date.today())
     db.fails("max_size is below", db.run, "update classes set max_size = 1 where course_id = 1")
-    db.call("sp_withdraw_student", a, *slot)
+    db.fails("fee is locked", db.run, "update classes set fee = 1 where course_id = 1")
+    db.call("sp_remove_student", a, *slot)
+    db.fails("not in this class", db.call, "sp_remove_student", a, *slot)
     db.call("sp_enroll_existing", c, *slot, date.today())
     db.fails("class is full", db.call, "sp_enroll_existing", a, *slot, date.today())
+    db.run("update classes set max_size = 5 where course_id = 1")
     db.fails("already in this class", db.call, "sp_enroll_existing", b, *slot, date.today())
 
 
-def test_student_status_follows_the_classes(db):
-    student, = enrolled(db)
-    slot = (1, db.w.month, 1)
-    read = lambda: db.one("select status from students where student_id = %s", (student,))  # noqa: E731
-    assert read() == "active"
-    db.call("sp_enroll_existing", student, 4, db.w.month, 1, date.today())
-    db.call("sp_complete_class", *slot)
-    assert read() == "active"                              # still in the other class
-    db.call("sp_complete_class", 4, db.w.month, 1)
+def test_a_started_class_is_closed(db):
+    student = past_class(db)
+    other, = enrolled(db)
+    db.fails("already started", db.call, "sp_enroll_existing", other, 1, db.w.past, 1, date.today())
+    db.fails("already started", db.call, "sp_enroll_existing", other, 1, db.w.past, 1, db.w.past)
+    db.fails("stays on its list", db.call, "sp_remove_student", student, 1, db.w.past, 1)
+    db.fails("not edited", db.run, "update enrollments set enrolled_on = '2020-01-01'")
+
+
+def test_alumni_when_the_last_class_ends(db):
+    student = past_class(db)
+    slot, read = (1, db.w.past, 1), lambda: db.one("select status from students where student_id = %s", (student,))
+    db.call("sp_enroll_existing", student, 1, db.w.start, 1, date.today())
+    db.fails("tutor of the class or an admin", db.call, "sp_end_class", db.w.ha, *slot, date.today())
+    db.fails("between its start date and today", db.call, "sp_end_class", db.w.kp, 1, db.w.start, 1, date.today())
+    db.call("sp_end_class", db.w.kp, *slot, date.today())
+    assert read() == "active"                              # another class is still to come
+    db.fails("has ended", db.call, "sp_end_class", db.w.admin, *slot, date.today())
+    db.call("sp_remove_student", student, 1, db.w.start, 1)
     assert read() == "alumni"
     before = db.one("select count(*) from inquiries")
-    db.run("insert into classes values (2, %s, 1, %s, 5)", (db.w.month, db.w.kp))
-    db.call("sp_enroll_existing", student, 2, db.w.month, 1, date.today())
+    db.call("sp_enroll_existing", student, 1, db.w.start, 1, date.today())
     assert read() == "active" and db.one("select count(*) from inquiries") == before
 
 
-def test_class_cannot_end_before_it_starts(db):
-    db.run("insert into classes values (2, '2099-01-01', 1, %s, 5)", (db.w.kp,))
-    enrolled(db, person(db, course=2, start_month="2099-01-01"))
-    db.fails("not started", db.call, "sp_complete_class", 2, date(2099, 1, 1), 1)
+def test_admin_can_end_a_class(db):
+    student = past_class(db)
+    db.call("sp_end_class", db.w.admin, 1, db.w.past, 1, date.today())
+    assert db.one("select status from students where student_id = %s", (student,)) == "alumni"
 
 
 # Practice and reports ---------------------------------------------------------------------
+
+def test_tutor_records_only_own_students(db):
+    student, day = past_class(db), date.today()
+    db.run("insert into tests (type_id, test_name, num_questions) values (14, 'Algebra drill', 10)")
+    db.fails("do not teach this student", db.call, "sp_record_attempt", db.w.ha, student, 1, day, 2)
+    db.fails("this subject", db.call, "sp_record_attempt", db.w.kp, student, 3, day, 2)      # math set, verbal class
+    db.fails("do not teach", db.call, "sp_record_result", db.w.ha, student, None, day, 700, 700)
+    db.call("sp_record_attempt", db.w.kp, student, 1, day, 2)
+    db.fails("already recorded", db.call, "sp_record_attempt", db.w.kp, student, 1, day, 0)
+    db.fails("do not teach", db.call, "sp_correct_attempt", db.w.ha, student, 1, 0)
+    db.call("sp_correct_attempt", db.w.kp, student, 1, 3)
+    assert db.one("select wrong_count from attempts") == 3
+    db.call("sp_end_class", db.w.kp, 1, db.w.past, 1, day)
+    db.call("sp_record_result", db.w.kp, student, None, day, 700, 720)                       # after the class
+    db.call("sp_record_result", db.w.kp, student, "PT4", day, 650, 700)
+    db.call("sp_delete_result", db.w.kp, student, "PT4", day)
+    assert db.one("select count(*) from official_results") == 1 and db.one("select count(*) from mock_results") == 0
+
+
+def test_private_class_covers_both_subjects(db):
+    student, = enrolled(db, person(db, course=4))
+    db.run("insert into tests (type_id, test_name, num_questions) values (14, 'Algebra drill', 10)")
+    for test in (1, 3):
+        db.call("sp_record_attempt", db.w.ha, student, test, date.today(), 2)
+
 
 def test_used_practice_set_is_locked(db):
     student, = enrolled(db)
@@ -216,14 +298,24 @@ def test_hall_of_fame(db):
     a, b = enrolled(db, person(db, "An"), person(db, "Bảo", hof_consent=0))
     db.run("""insert into official_results values (%s, '2026-10-03', 720, 770), (%s, '2026-12-05', 750, 760),
               (%s, '2026-12-05', 800, 800)""", (a, a, b))
-    assert db.run("select * from v_hall_of_fame") == [("An", 750, 770, 1520, date(2026, 12, 1))]
+    assert db.run("select * from v_hall_of_fame") == []                    # the admin has not chosen yet
+    db.fails("has not agreed", db.run, "update students set hof_visible = true where student_id = %s", (b,))
+    db.run("update students set hof_visible = true where student_id = %s", (a,))
+    assert db.run("select * from v_hall_of_fame") == [("An", 1520, date(2026, 12, 1))]
+    db.run("update students set hof_consent = false where student_id = %s", (a,))
+    assert db.run("select * from v_hall_of_fame") == []
 
 
 def test_channel_views(db):
     enrolled(db)
+    late = inquiry(db, "0900000009", days_ago=20)
+    db.call("sp_claim_inquiry", late, db.w.kp)
+    db.call("sp_close_unanswered", late, db.w.kp)
     db.run("update inquiries set channel_id = 5 where inquiry_id = %s", (db.w.inquiry,))
-    rates = dict(db.run("select channel_name, conversion_pct from v_channel_conversion"))
-    assert float(rates["Facebook Ads"]) == 100 and float(rates["Referral"]) == 0 and rates["TikTok Ads"] is None
-    assert db.run("select * from v_channel_course_sales") == [("Facebook Ads", "SAT Foundation", 1)]
-    assert db.one("select sum(inquiries) from v_inquiry_stats where grain = 'year'") == 2
+    rates = {r[0]: r[1:] for r in db.run(
+        "select channel_name, inquiries, no_reply, enrolled, pct_of_all, pct_of_replied from v_channel_conversion")}
+    assert [float(v) for v in rates["Facebook Ads"]] == [2, 1, 1, 50, 100]
+    assert float(rates["Referral"][3]) == 0 and rates["TikTok Ads"][3] is None
+    assert db.run("select * from v_channel_course_sales") == [("Facebook Ads", "SAT Foundation", "verbal", 1, 5_000_000)]
+    assert db.one("select sum(inquiries) from v_inquiry_stats where grain = 'year'") == 3
     assert db.run("select new_students, running_total from v_new_students_monthly") == [(1, 1)]

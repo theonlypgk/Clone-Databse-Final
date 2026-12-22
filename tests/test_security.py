@@ -7,10 +7,11 @@ DENIED = {
     "public": ["select * from students", "select * from users", "select * from official_results"],
     "auth": ["select * from users", "select * from contacts"],
     "consultant": ["select password_hash from users", "select * from attempts", "update inquiries set status = 'dropped'",
-                   "insert into enrollments values (1, 1, '2026-01-01', 1, '2026-01-01', 'studying')",
-                   "update students set status = 'alumni'", "insert into classes values (1, '2026-01-01', 1, 3, 5)"],
+                   "insert into enrollments values (1, 1, '2027-01-01', 1, '2026-12-01')", "update students set hof_visible = true",
+                   "update students set status = 'alumni'", "insert into classes values (1, '2027-01-01', 1, 3, 100, 5, null)"],
     "tutor": ["select * from contacts", "select * from contact_phones", "select * from inquiries",
-              "update students set full_name = 'x'", "delete from question_types", "select * from v_channel_conversion"],
+              "update students set full_name = 'x'", "insert into attempts values (1, 1, curdate(), 0)",
+              "delete from official_results", "delete from question_types", "select * from v_channel_conversion"],
     "admin": ["select password_hash from users", "select email_enc from contacts", "select * from contact_phones",
               "update users set is_active = false", "delete from inquiries", "drop table channels"],
 }
@@ -36,6 +37,7 @@ def test_procedures_belong_to_one_role(db, as_role):
     tutor.fails("denied", tutor.call, "sp_claim_inquiry", db.w.inquiry, db.w.kp)
     consultant.fails("denied", consultant.call, "sp_assign_inquiry", db.w.inquiry, db.w.kp)
     consultant.fails("denied", consultant.call, "sp_create_user", "x", PASSWORD, True, None, None, 0)
+    consultant.fails("denied", consultant.call, "sp_delete_inquiry", db.w.inquiry)
     consultant.call("sp_claim_inquiry", db.w.inquiry, db.w.kp)
 
 
@@ -57,6 +59,7 @@ def test_login(db, as_role):
     assert len(login(auth, "kp", PASSWORD)) == 1
     assert login(auth, "kp", "wrong-password") == []
     assert login(auth, "nobody", PASSWORD) == []
+    db.run("delete from classes where tutor_id = %s", (db.w.ha,))
     db.call("sp_set_user_active", db.w.ha, False)
     assert login(auth, "ha", PASSWORD) == []
 
