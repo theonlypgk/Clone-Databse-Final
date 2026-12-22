@@ -1,0 +1,199 @@
+digraph SATrack {
+  graph [rankdir=TB, splines=spline, nodesep=0.55, ranksep=0.75, fontname="DejaVu Sans", bgcolor="white", pad=0.3];
+  node  [shape=plain, fontname="DejaVu Sans", fontsize=11];
+  edge  [fontname="DejaVu Sans", fontsize=10, dir=both, color="#222222", arrowsize=1.1, penwidth=1.2];
+
+  // ---------- helpers: colours ----------
+  // blue = strong, yellow = subtype, purple = associative; double border = weak
+
+  users [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#D8E6F3"><B>USERS</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>user_id</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>UK</B></TD><TD ALIGN="LEFT">username</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">password_hash</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">salt</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">is_admin</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">is_active</TD></TR>
+  </TABLE>>];
+
+  sub_o [shape=circle, label="o", width=0.35, fixedsize=true, fontsize=13];
+
+  tutors [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#FFF0C2"><B>TUTORS</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK,FK</B></TD><TD ALIGN="LEFT"><U>user_id</U></TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">subject</TD></TR>
+  </TABLE>>];
+
+  consultants [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#FFF0C2"><B>CONSULTANTS</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK,FK</B></TD><TD ALIGN="LEFT"><U>user_id</U></TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">max_open_inquiries</TD></TR>
+  </TABLE>>];
+
+  channels [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#D8E6F3"><B>CHANNELS</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>channel_id</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>UK</B></TD><TD ALIGN="LEFT">channel_name</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">channel_type</TD></TR>
+  </TABLE>>];
+
+  contacts [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#D8E6F3"><B>CONTACTS</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>contact_id</U></TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">full_name</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">email_enc</TD></TR>
+  </TABLE>>];
+
+  contact_phones [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#D8E6F3"><B>CONTACT_PHONES</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>phone_enc</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>FK</B></TD><TD ALIGN="LEFT">contact_id</TD></TR>
+  </TABLE>>];
+
+  inquiries [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#D8E6F3"><B>INQUIRIES</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>inquiry_id</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>FK</B></TD><TD ALIGN="LEFT">contact_id</TD></TR>
+    <TR><TD ALIGN="LEFT"><B>FK</B></TD><TD ALIGN="LEFT">channel_id</TD></TR>
+    <TR><TD ALIGN="LEFT"><B>FK</B></TD><TD ALIGN="LEFT">assigned_to</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">inquired_on</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">status</TD></TR>
+  </TABLE>>];
+
+  students [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#D8E6F3"><B>STUDENTS</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>student_id</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>FK</B></TD><TD ALIGN="LEFT">inquiry_id</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">full_name</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">grad_year</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">target_score</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">status</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">hof_consent</TD></TR>
+  </TABLE>>];
+
+  courses [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#D8E6F3"><B>COURSES</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>course_id</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>UK</B></TD><TD ALIGN="LEFT">course_name</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">level</TD></TR>
+  </TABLE>>];
+
+  classes [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="2" CELLPADDING="0"><TR><TD>
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#D8E6F3"><B>CLASSES</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK,FK</B></TD><TD ALIGN="LEFT"><U>course_id</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>start_month</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>section_no</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>FK</B></TD><TD ALIGN="LEFT">tutor_id</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">max_size</TD></TR>
+  </TABLE></TD></TR></TABLE>>];
+
+  enrollments [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#E6DDF3"><B>ENROLLMENTS</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK,FK</B></TD><TD ALIGN="LEFT"><U>student_id</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK,FK</B></TD><TD ALIGN="LEFT"><U>course_id</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK,FK</B></TD><TD ALIGN="LEFT"><U>start_month</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK,FK</B></TD><TD ALIGN="LEFT"><U>section_no</U></TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">enrolled_on</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">status</TD></TR>
+  </TABLE>>];
+
+  question_types [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#D8E6F3"><B>QUESTION_TYPES</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>type_id</U></TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">section</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">type_name</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">category</TD></TR>
+  </TABLE>>];
+
+  tests [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#D8E6F3"><B>TESTS</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>test_id</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>FK</B></TD><TD ALIGN="LEFT">type_id</TD></TR>
+    <TR><TD ALIGN="LEFT"><B>UK</B></TD><TD ALIGN="LEFT">test_name</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">num_questions</TD></TR>
+  </TABLE>>];
+
+  attempts [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#E6DDF3"><B>ATTEMPTS</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK,FK</B></TD><TD ALIGN="LEFT"><U>student_id</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK,FK</B></TD><TD ALIGN="LEFT"><U>test_id</U></TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">taken_on</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">wrong_count</TD></TR>
+  </TABLE>>];
+
+  results [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="2" CELLPADDING="0"><TR><TD>
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#D8E6F3"><B>RESULTS</B> <FONT POINT-SIZE="9">(supertype, no table)</FONT></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>FK</B></TD><TD ALIGN="LEFT">student_id</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">taken_on</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">rw_score</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">math_score</TD></TR>
+  </TABLE></TD></TR></TABLE>>];
+
+  sub_d [shape=circle, label="d", width=0.35, fixedsize=true, fontsize=13];
+
+  official [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="2" CELLPADDING="0"><TR><TD>
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#FFF0C2"><B>OFFICIAL_RESULTS</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK,FK</B></TD><TD ALIGN="LEFT"><U>student_id</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>taken_on</U></TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">rw_score</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">math_score</TD></TR>
+  </TABLE></TD></TR></TABLE>>];
+
+  mock [label=<
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="2" CELLPADDING="0"><TR><TD>
+  <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+    <TR><TD COLSPAN="2" BGCOLOR="#FFF0C2"><B>MOCK_RESULTS</B></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK,FK</B></TD><TD ALIGN="LEFT"><U>student_id</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>mock_name</U></TD></TR>
+    <TR><TD ALIGN="LEFT"><B>PK</B></TD><TD ALIGN="LEFT"><U>taken_on</U></TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">rw_score</TD></TR>
+    <TR><TD></TD><TD ALIGN="LEFT">math_score</TD></TR>
+  </TABLE></TD></TR></TABLE>>];
+
+  // ---------- layout hints ----------
+  { rank=same; courses; tutors; consultants; channels; contacts; }
+  { rank=same; classes; inquiries; question_types; contact_phones; }
+
+  // ---------- supertype / subtype ----------
+  users -> sub_o [dir=none, color="black:white:black", penwidth=1.0];
+  sub_o -> tutors      [dir=none];
+  sub_o -> consultants [dir=none];
+
+  // ---------- relationships (tail = parent side, head = child side) ----------
+  courses        -> classes        [arrowtail=teetee,  arrowhead=crowodot, label=" opens"];
+  tutors         -> classes        [arrowtail=teetee,  arrowhead=crowodot, label=" teaches"];
+  consultants    -> inquiries      [arrowtail=teeodot, arrowhead=crowodot, label=" handles"];
+  channels       -> inquiries      [arrowtail=teetee,  arrowhead=crowodot, label=" brings"];
+  contacts       -> inquiries      [arrowtail=teetee,  arrowhead=crowtee,  label=" makes"];
+  contacts       -> contact_phones [arrowtail=teetee,  arrowhead=crowtee,  label=" has"];
+  inquiries      -> students       [arrowtail=teetee,  arrowhead=crowodot, label=" leads to"];
+  classes        -> enrollments    [arrowtail=teetee,  arrowhead=crowodot, label=" has"];
+  students       -> enrollments    [arrowtail=teetee,  arrowhead=crowodot, label=" enrolls"];
+  question_types -> tests          [arrowtail=teetee,  arrowhead=crowodot, label=" covers"];
+  tests          -> attempts       [arrowtail=teetee,  arrowhead=crowodot, label=" taken in"];
+  students       -> attempts       [arrowtail=teetee,  arrowhead=crowodot, label=" makes"];
+  students       -> results        [arrowtail=teetee,  arrowhead=crowodot, label=" sits"];
+
+  results -> sub_d [dir=none, color="black:white:black", penwidth=1.0];
+  sub_d -> official [dir=none];
+  sub_d -> mock     [dir=none];
+}
