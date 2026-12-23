@@ -34,7 +34,7 @@ grant select, update (full_name, email_enc) on satrack.contacts to satrack_consu
 grant select, delete on satrack.contact_phones to satrack_consultant;
 grant select, update (full_name, grad_year, target_score, hof_consent)
   on satrack.students to satrack_consultant;
-grant update (channel_id, inquired_on) on satrack.inquiries to satrack_consultant;
+grant update (channel_id) on satrack.inquiries to satrack_consultant;
 grant execute on function  satrack.fn_normalize_phone    to satrack_consultant;
 grant execute on procedure satrack.sp_create_inquiry     to satrack_consultant;
 grant execute on procedure satrack.sp_add_phone          to satrack_consultant;

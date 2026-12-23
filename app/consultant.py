@@ -146,8 +146,8 @@ def inquiry_action(inquiry_id, action):
         db.call("consultant", "sp_set_inquiry_status", inquiry_id, user, action)
         flash(f"Marked as {action}.", "success")
     elif action == "edit":
-        db.execute("consultant", "update inquiries set channel_id = %s, inquired_on = %s where inquiry_id = %s",
-                   (db.number(form, "channel_id", "Channel", 1, 127), db.day(form, "inquired_on", "Date"), inquiry_id))
+        db.execute("consultant", "update inquiries set channel_id = %s where inquiry_id = %s",
+                   (db.number(form, "channel_id", "Channel", 1, 127), inquiry_id))
         flash("Inquiry saved.", "success")
     elif action == "no-reply":
         db.call("consultant", "sp_close_unanswered", inquiry_id, user)

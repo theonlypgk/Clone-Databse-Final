@@ -7,6 +7,7 @@ DENIED = {
     "public": ["select * from students", "select * from users", "select * from official_results"],
     "auth": ["select * from users", "select * from contacts"],
     "consultant": ["select password_hash from users", "select * from attempts", "update inquiries set status = 'dropped'",
+                   "update inquiries set inquired_on = '2026-01-01'",
                    "insert into enrollments values (1, 1, '2027-01-01', 1, '2026-12-01')", "update students set hof_visible = true",
                    "update students set status = 'alumni'", "insert into classes values (1, '2027-01-01', 1, 3, 100, 5, null)"],
     "tutor": ["select * from contacts", "select * from contact_phones", "select * from inquiries",

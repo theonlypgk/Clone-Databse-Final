@@ -4,8 +4,6 @@ SATrack is a management system for a small online SAT center, built on MySQL wit
 
 Final group project for COMP3030 Databases and Database Systems, VinUniversity, Fall 2026.
 
-![Channel reports](docs/screenshots/admin_reports.png)
-
 ## What it does
 
 | Role | Main tasks |
@@ -16,6 +14,10 @@ Final group project for COMP3030 Databases and Database Systems, VinUniversity, 
 | Public | sees the Hall of Fame, without logging in |
 
 One person can hold several roles, which is common in a small center.
+
+![Reports page of the admin](docs/screenshots/admin_reports.png)
+
+*Figure 1. The Reports page, seen by the admin after login. It shows inquiries per channel over time, the share of inquiries that became students, the number of students so far, and enrollments and revenue per channel. The data is invented.*
 
 ## Setup
 
@@ -137,6 +139,8 @@ For the larger data set, run `setup_db.py`, then `generate_data.py --scale 10`, 
 ## Database design
 
 ![Entity-relationship diagram](docs/erd/erd.png)
+
+*Figure 2. ER diagram of the 16 tables and the RESULTS supertype in Crow's foot notation. Solid lines are identifying relationships and dashed lines are non-identifying.*
 
 The full design, with requirements, business rules, normalization and the reasons behind each choice, is in the [design document](docs/design/SATrack_Design_Document.pdf).
 

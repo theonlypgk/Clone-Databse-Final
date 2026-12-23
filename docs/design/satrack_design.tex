@@ -126,7 +126,7 @@ FR8 & Reports & Inquiries by day, month and year; inquiries, conversion and reve
 \item\label{r:cap} A consultant cannot hold more open inquiries than \code{max\_open\_inquiries}.
 \item\label{r:status} Status moves from new to consulted when the contact replies, then to enrolled or dropped. If there is no reply it moves from new to \code{no\_reply}. Enrolled needs a student created from the inquiry. Dropped means that the contact replied and decided not to enroll.
 \item\label{r:noreply} If the contact has not replied 14 days after the inquiry date, the consultant in charge closes the inquiry with status \code{no\_reply}. If the contact never replied to any inquiry, their name, phone numbers and email are deleted. A person who writes again later is recorded as a new contact.
-\item\label{r:mistake} An inquiry entered by mistake, such as a duplicate, can be deleted by an admin as long as no student came from it.
+\item\label{r:mistake} An inquiry entered by mistake, such as a duplicate, can be deleted by an admin as long as no student came from it. The date of an inquiry cannot be edited (\rul{noreply}).
 \item\label{r:conv} Channels are compared by three numbers. The number of inquiries, answered or not, shows how many people a channel attracts. The conversion rate is the share of inquiries that became enrolled, out of all inquiries and out of inquiries with a reply. Revenue is the sum of the class fees of the students a channel brought in.
 \end{enumerate}
 \needspace{4\baselineskip}\textbf{Students and classes}
@@ -198,7 +198,7 @@ students & RESULTS & 1 to 0..N & identifying & inherited by both subtypes\\
 
 \textbf{Classes are ID-dependent.} A class is identified by its course, start date and section number. The section number separates one-to-one classes that start on the same day. The fee is stored in the class, so a new price applies to new classes and past revenue does not change. A class ends for all its students on the same day, so \code{ended\_on} belongs to the class and not to the enrollment.
 
-\textbf{The subject belongs to the course.} Math and Verbal are separate courses, such as SAT Math and SAT 1400+, and a student who takes both enrolls twice. SAT Private has material for both subjects, so its subject is ``both'', and the center assigns a tutor for the subject the student chose. \code{tutors.subject} says what a tutor is able to teach, and a trigger compares it with the subject of the course.
+\textbf{The subject belongs to the course.} Math and Verbal are separate courses, such as SAT Math and SAT 1400+, and a student who takes both enrolls twice. SAT Private has material for both subjects, so its subject is ``both'', and the center assigns one tutor who can teach what the student chose. \code{tutors.subject} says what a tutor is able to teach, and a trigger compares it with the subject of the course.
 
 \textbf{Results are exclusive subtypes.} A result is either official or a mock. Official results and mocks share a date and two section scores, so the diagram has a supertype RESULTS, identified by student, exam name and date. The two subtypes are stored as two tables, and RESULTS has no table. For official results the exam name is always the SAT, so \code{official\_results} does not store it. Its key, student and date, then enforces one official result per test date.
 
