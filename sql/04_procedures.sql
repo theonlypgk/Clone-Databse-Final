@@ -20,7 +20,8 @@ begin
   return v;
 end//
 
--- Does this tutor teach (or did teach) the student? p_section null = any subject
+-- Does this tutor teach (or did teach) the student? p_section null = any subject.
+-- In a one-to-one course for both subjects, the tutor's own subject also limits it
 create function fn_teaches(p_tutor_id int, p_student_id int, p_section varchar(10)) returns boolean
 not deterministic reads sql data
 begin
@@ -28,8 +29,10 @@ begin
                  join classes cl on cl.course_id = e.course_id and cl.start_date = e.start_date
                                 and cl.section_no = e.section_no
                  join courses c  on c.course_id = e.course_id
+                 join tutors t   on t.user_id = cl.tutor_id
                  where e.student_id = p_student_id and cl.tutor_id = p_tutor_id
-                   and (p_section is null or c.subject in (p_section, 'both')));
+                   and (p_section is null or (c.subject in (p_section, 'both')
+                                              and t.subject in (p_section, 'both'))));
 end//
 
 -- Accounts ---------------------------------------------------------------
@@ -214,7 +217,7 @@ begin
 end//
 
 -- For the consultant in charge, 14 days after an inquiry with no reply. The inquiry
--- keeps its channel and date; a contact with no other inquiry is deleted
+-- keeps its channel and date; a contact who never replied to any inquiry is deleted
 create procedure sp_close_unanswered(in p_inquiry_id int, in p_user_id int)
 begin
   declare v_contact, v_age int;
@@ -228,18 +231,17 @@ begin
   if v_age < 14 then
     signal sqlstate '45000' set message_text = 'Wait 14 days for a reply before closing';
   end if;
-  if exists (select 1 from inquiries
-             where contact_id = v_contact and inquiry_id <> p_inquiry_id for share) then
-    update inquiries set status = 'no_reply' where inquiry_id = p_inquiry_id;
-  else
-    update inquiries set status = 'no_reply', contact_id = null where inquiry_id = p_inquiry_id;
+  update inquiries set status = 'no_reply' where inquiry_id = p_inquiry_id;
+  if not exists (select 1 from inquiries
+                 where contact_id = v_contact and status <> 'no_reply' for share) then
+    update inquiries set contact_id = null where contact_id = v_contact;
     delete from contacts where contact_id = v_contact;
   end if;
   commit;
 end//
 
--- Admin only: deletes an inquiry entered by mistake, and its contact if nothing
--- else uses it
+-- Admin only: deletes an inquiry entered by mistake, and its contact if no other
+-- inquiry is open or was answered
 create procedure sp_delete_inquiry(in p_inquiry_id int)
 begin
   declare v_contact, v_found int;
@@ -255,7 +257,9 @@ begin
   end if;
   delete from inquiries where inquiry_id = p_inquiry_id;
   if v_contact is not null
-     and not exists (select 1 from inquiries where contact_id = v_contact for share) then
+     and not exists (select 1 from inquiries
+                     where contact_id = v_contact and status <> 'no_reply' for share) then
+    update inquiries set contact_id = null where contact_id = v_contact;
     delete from contacts where contact_id = v_contact;
   end if;
   commit;

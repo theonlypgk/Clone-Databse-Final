@@ -133,7 +133,12 @@ def test_no_reply_keeps_a_contact_with_other_inquiries(db):
     db.call("sp_claim_inquiry", late, db.w.kp)
     db.call("sp_close_unanswered", late, db.w.kp)
     assert db.one("select contact_id from inquiries where inquiry_id = %s", (late,)) == 1
-    assert db.one("select count(*) from contacts") == 1
+    assert db.one("select count(*) from contacts") == 1    # the first inquiry is still open
+    db.run("update inquiries set inquired_on = curdate() - interval 15 day where inquiry_id = %s", (db.w.inquiry,))
+    db.call("sp_claim_inquiry", db.w.inquiry, db.w.kp)
+    db.call("sp_close_unanswered", db.w.inquiry, db.w.kp)  # never replied to either inquiry
+    assert db.one("select count(*) from contacts") == 0
+    assert db.one("select count(*) from inquiries where status = 'no_reply' and contact_id is null") == 2
 
 
 def test_claim_rules(db):
@@ -268,11 +273,13 @@ def test_tutor_records_only_own_students(db):
     assert db.one("select count(*) from official_results") == 1 and db.one("select count(*) from mock_results") == 0
 
 
-def test_private_class_covers_both_subjects(db):
+def test_private_class_follows_the_subject_of_its_tutor(db):
     student, = enrolled(db, person(db, course=4))
     db.run("insert into tests (type_id, test_name, num_questions) values (14, 'Algebra drill', 10)")
-    for test in (1, 3):
-        db.call("sp_record_attempt", db.w.ha, student, test, date.today(), 2)
+    db.call("sp_record_attempt", db.w.ha, student, 3, date.today(), 2)                        # math tutor
+    db.fails("this subject", db.call, "sp_record_attempt", db.w.ha, student, 1, date.today(), 2)
+    db.run("update tutors set subject = 'both' where user_id = %s", (db.w.ha,))
+    db.call("sp_record_attempt", db.w.ha, student, 1, date.today(), 2)
 
 
 def test_used_practice_set_is_locked(db):
@@ -316,6 +323,7 @@ def test_channel_views(db):
         "select channel_name, inquiries, no_reply, enrolled, pct_of_all, pct_of_replied from v_channel_conversion")}
     assert [float(v) for v in rates["Facebook Ads"]] == [2, 1, 1, 50, 100]
     assert float(rates["Referral"][3]) == 0 and rates["TikTok Ads"][3] is None
+    assert rates["Referral"][4] is None    # its only inquiry has no answer yet
     assert db.run("select * from v_channel_course_sales") == [("Facebook Ads", "SAT Foundation", "verbal", 1, 5_000_000)]
     assert db.one("select sum(inquiries) from v_inquiry_stats where grain = 'year'") == 3
     assert db.run("select new_students, running_total from v_new_students_monthly") == [(1, 1)]

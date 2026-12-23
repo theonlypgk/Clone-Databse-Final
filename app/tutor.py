@@ -107,7 +107,9 @@ def student(student_id):
                           join classes cl on cl.course_id = e.course_id and cl.start_date = e.start_date
                                          and cl.section_no = e.section_no
                           join courses c  on c.course_id = e.course_id
-                          where e.student_id = %s and cl.tutor_id = %s and c.subject in (q.section, 'both'))
+                          join tutors t   on t.user_id = cl.tutor_id
+                          where e.student_id = %s and cl.tutor_id = %s and c.subject in (q.section, 'both')
+                            and t.subject in (q.section, 'both'))
             order by t.test_name""", (student_id, student_id, g.user["user_id"])))
 
 

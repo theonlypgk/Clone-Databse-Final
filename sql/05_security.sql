@@ -48,6 +48,7 @@ grant execute on procedure satrack.sp_remove_student     to satrack_consultant;
 -- Tutor
 grant select on satrack.students        to satrack_tutor;
 grant select on satrack.courses         to satrack_tutor;
+grant select on satrack.tutors          to satrack_tutor;
 grant select on satrack.classes         to satrack_tutor;
 grant select on satrack.enrollments     to satrack_tutor;
 grant select on satrack.question_types  to satrack_tutor;

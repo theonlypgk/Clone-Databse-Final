@@ -35,11 +35,12 @@ group by cl.course_id, co.course_name, cl.start_date, cl.section_no, co.subject,
 create or replace view v_channel_conversion as
 select channel_id, channel_name, channel_type, inquiries, no_reply, enrolled,
        round(100 * enrolled / nullif(inquiries, 0), 1)            as pct_of_all,
-       round(100 * enrolled / nullif(inquiries - no_reply, 0), 1) as pct_of_replied
+       round(100 * enrolled / nullif(replied, 0), 1)              as pct_of_replied
 from (
   select ch.channel_id, ch.channel_name, ch.channel_type,
          count(i.inquiry_id)                               as inquiries,
          count(case when i.status = 'no_reply' then 1 end) as no_reply,
+         count(case when i.status in ('consulted', 'enrolled', 'dropped') then 1 end) as replied,
          count(case when i.status = 'enrolled' then 1 end) as enrolled
   from channels ch
   left join inquiries i on i.channel_id = ch.channel_id

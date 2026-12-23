@@ -151,7 +151,7 @@ def inquiry_action(inquiry_id, action):
         flash("Inquiry saved.", "success")
     elif action == "no-reply":
         db.call("consultant", "sp_close_unanswered", inquiry_id, user)
-        flash("Closed without a reply. A contact with no other inquiry has been deleted.", "success")
+        flash("Closed without a reply. A contact who never replied has been deleted.", "success")
     elif action == "enroll":
         people = []
         for n in ("1", "2", "3"):

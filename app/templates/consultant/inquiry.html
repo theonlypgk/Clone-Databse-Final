@@ -10,7 +10,7 @@
     <div class="d-flex flex-wrap gap-2 mb-3">
       {% if item.status == 'new' and not item.assigned_to %}{{ act('claim', 'Claim', 'primary') }}{% endif %}
       {% if mine and item.status == 'new' %}{{ act('consulted', 'Mark as consulted', 'primary') }}{% endif %}
-      {% if mine and item.status == 'new' and item.age >= 14 %}{{ act('no-reply', 'Close: no reply', 'outline-danger', 'Close this inquiry? A contact with no other inquiry is deleted.') }}{% endif %}
+      {% if mine and item.status == 'new' and item.age >= 14 %}{{ act('no-reply', 'Close: no reply', 'outline-danger', 'Close this inquiry? A contact who never replied is deleted.') }}{% endif %}
       {% if mine and item.status == 'consulted' %}{{ act('dropped', 'Drop', 'outline-danger', 'Drop this inquiry? This cannot be undone.') }}{% endif %}
     </div>
     {% if mine and item.status == 'new' and item.age < 14 %}<p class="text-secondary small">With no reply, this inquiry can be closed 14 days after its date.</p>{% endif %}

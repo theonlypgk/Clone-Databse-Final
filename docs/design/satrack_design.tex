@@ -125,7 +125,7 @@ FR8 & Reports & Inquiries by day, month and year; inquiries, conversion and reve
 \item\label{r:claim} An inquiry has at most one consultant. If two consultants claim it at the same moment, the first consultant gets the inquiry. Only an admin can reassign an inquiry.
 \item\label{r:cap} A consultant cannot hold more open inquiries than \code{max\_open\_inquiries}.
 \item\label{r:status} Status moves from new to consulted when the contact replies, then to enrolled or dropped. If there is no reply it moves from new to \code{no\_reply}. Enrolled needs a student created from the inquiry. Dropped means that the contact replied and decided not to enroll.
-\item\label{r:noreply} If the contact has not replied 14 days after the inquiry date, the consultant in charge closes the inquiry with status \code{no\_reply}. If the contact has no other inquiry, their name, phone numbers and email are deleted. A person who writes again later is recorded as a new contact.
+\item\label{r:noreply} If the contact has not replied 14 days after the inquiry date, the consultant in charge closes the inquiry with status \code{no\_reply}. If the contact never replied to any inquiry, their name, phone numbers and email are deleted. A person who writes again later is recorded as a new contact.
 \item\label{r:mistake} An inquiry entered by mistake, such as a duplicate, can be deleted by an admin as long as no student came from it.
 \item\label{r:conv} Channels are compared by three numbers. The number of inquiries, answered or not, shows how many people a channel attracts. The conversion rate is the share of inquiries that became enrolled, out of all inquiries and out of inquiries with a reply. Revenue is the sum of the class fees of the students a channel brought in.
 \end{enumerate}
@@ -145,13 +145,13 @@ FR8 & Reports & Inquiries by day, month and year; inquiries, conversion and reve
 \item\label{r:attempt} A practice set covers one question type or a group of types. Only the first try at a set is recorded, and the wrong answers cannot exceed the number of questions.
 \item\label{r:group} Group sets are timed practice. Weak question types are found from single-type sets only.
 \item\label{r:score} A student has at most one official result per test date. A mock can be retaken on another day. Section scores run from 200 to 800 in steps of 10.
-\item\label{r:own} A tutor records results only for students in their own classes, also after the class has ended. Practice must match the subject of the course.
+\item\label{r:own} A tutor records results only for students in their own classes, also after the class has ended. Practice must match the subject of the course and a subject the tutor can teach.
 \item\label{r:hof} The Hall of Fame shows a student when the family agrees and the admin chooses to.
 \end{enumerate}
 \needspace{4\baselineskip}\textbf{Staff}
 \begin{enumerate}[label=R\arabic*.,ref=R\arabic*,leftmargin=2.6em,resume]
 \item\label{r:role} A user has at least one role, and roles are not removed. Staff who leave are deactivated after a colleague takes over their open inquiries and classes. One admin always stays active.
-\item\label{r:privacy} All consultants can see all contacts, because they answer messages for the center together. Admins cannot see phone numbers or emails.
+\item\label{r:privacy} All consultants can see all contacts, because they answer messages for the center together. The admin role gives no access to phone numbers or emails.
 \end{enumerate}
 
 \section{Entity-relationship design}
@@ -198,7 +198,7 @@ students & RESULTS & 1 to 0..N & identifying & inherited by both subtypes\\
 
 \textbf{Classes are ID-dependent.} A class is identified by its course, start date and section number. The section number separates one-to-one classes that start on the same day. The fee is stored in the class, so a new price applies to new classes and past revenue does not change. A class ends for all its students on the same day, so \code{ended\_on} belongs to the class and not to the enrollment.
 
-\textbf{The subject belongs to the course.} Math and Verbal are separate courses, such as SAT Math and SAT 1400+, and a student who takes both enrolls twice. SAT Private has material for both subjects, so its subject is ``both''. \code{tutors.subject} says what a tutor is able to teach, and a trigger compares it with the subject of the course.
+\textbf{The subject belongs to the course.} Math and Verbal are separate courses, such as SAT Math and SAT 1400+, and a student who takes both enrolls twice. SAT Private has material for both subjects, so its subject is ``both'', and the center assigns a tutor for the subject the student chose. \code{tutors.subject} says what a tutor is able to teach, and a trigger compares it with the subject of the course.
 
 \textbf{Results are exclusive subtypes.} A result is either official or a mock. Official results and mocks share a date and two section scores, so the diagram has a supertype RESULTS, identified by student, exam name and date. The two subtypes are stored as two tables, and RESULTS has no table. For official results the exam name is always the SAT, so \code{official\_results} does not store it. Its key, student and date, then enforces one official result per test date.
 
@@ -307,12 +307,12 @@ Triggers cover the rules that a check constraint cannot see, because they compar
 Table & What the triggers do & Rules\\
 \midrule
 inquiries & allow only valid status changes; keep closed inquiries with their consultant & \rul{claim}, \rul{status}\\
-students & accept a student only from a consulted inquiry & \rul{student}\\
+students & accept a student only from a consulted inquiry; hide the score when the family withdraws consent & \rul{student}, \rul{hof}\\
 classes & accept only an active tutor who can teach the subject of the course; keep \code{max\_size} at or above the number enrolled; lock the fee after the first enrollment; when a class ends, turn its students into alumni unless they have a class that has not ended & \rul{tutor}, \rul{seat}, \rul{active}\\
 enrollments & lock the class, count seats and reject when full; set the student active; block a removal after the start date & \rul{seat}, \rul{move}, \rul{active}\\
 attempts, tests & keep \code{wrong\_count} within the set size; lock a set's size once it has attempts & \rul{attempt}\\
 contact\_phones & keep the last phone number of a contact & \rul{contact}\\
-users, tutors, consultants & block the removal of a role and of the last active admin & \rul{role}\\
+users, tutors, consultants & block the removal of a role & \rul{role}\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -339,7 +339,7 @@ Procedure & Purpose\\
 \code{sp\_end\_class} & sets the end date of a class, for its tutor or an admin\\
 \code{sp\_record\_attempt} & records a first try, if the tutor teaches the student (\rul{own})\\
 \code{sp\_record\_result} & records a score, if the tutor teaches the student (\rul{own})\\
-\code{sp\_create\_user}, \code{sp\_set\_user\_active} & create an account with its roles; deactivate or reactivate it\\
+\code{sp\_create\_user}, \code{sp\_set\_user\_active} & create an account; deactivate it, except the last admin (\rul{role})\\
 \code{sp\_login}, \code{sp\_set\_password} & check or change a password without showing the hash to the app\\
 \bottomrule
 \end{tabularx}
