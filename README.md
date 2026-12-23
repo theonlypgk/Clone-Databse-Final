@@ -288,4 +288,4 @@ run.py          starts the web app
 |---|---|---|
 | Phùng Gia Khánh | V202502792 | database, security, performance |
 | Trần Minh Phú | V202502173 | web application, testing, slides |
-| Trần Chí Minh | V202502890 | design document, setup and demo scripts, README, final report |
+| Trần Chí Minh | V202502890 | design document, Windows setup and demo scripts, README, final report |
