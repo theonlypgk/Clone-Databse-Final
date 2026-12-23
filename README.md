@@ -19,62 +19,153 @@ One person can hold several roles, which is common in a small center.
 
 *Figure 1. The Reports page, seen by the admin after login. It shows inquiries per channel over time, the share of inquiries that became students, the number of students so far, and enrollments and revenue per channel. The data is invented.*
 
-## Setup
+## Setup and how to run
 
-You need Python 3.10 or later and a running MySQL 8.0 or 8.4 server. The commands below are for a terminal opened in the project folder.
+You need [Git](https://git-scm.com) and [VS Code](https://code.visualstudio.com) on your computer. Run the commands one line at a time in the VS Code terminal, and wait until each one finishes.
 
-On Windows you can double-click `scripts\setup_windows.bat`, which runs steps 1 to 4 and starts the website.
+### Step 1. Install the tools (once per computer)
 
-1. Create a virtual environment and install the packages.
+1. Open VS Code and click *Terminal → New Terminal*.
+2. Install Python 3.13.
 
+   **Windows** (if a question appears, type `Y` and press Enter)
    ```
-   python -m venv .venv
-   .venv\Scripts\activate          (Windows)
-   source .venv/bin/activate       (macOS, Linux)
-   pip install -r requirements.txt
-   ```
-
-2. Create the settings file. The script asks for your MySQL root password, writes `.env` with random secrets, and prints the demo password.
-
-   ```
-   python scripts/init_env.py
+   winget install Python.Python.3.13
    ```
 
-3. Build the database. This drops an existing database called `satrack`.
-
+   **Mac** (needs [Homebrew](https://brew.sh))
    ```
-   python scripts/setup_db.py
-   ```
-
-4. Load the sample data: about 250 students and 40,000 practice attempts from 2022 to 2026.
-
-   ```
-   python scripts/generate_data.py
+   brew install python@3.13
    ```
 
-5. Start the website and open http://127.0.0.1:5000.
+3. Install MySQL 8.4.
 
+   **Windows:** download the MSI installer of version 8.4 LTS from [dev.mysql.com](https://dev.mysql.com/downloads/mysql/) and install it. MySQL Configurator opens at the end. Keep the default settings, choose a root password and remember it, because step 4 asks for it.
+
+   **Mac** (the root password is empty)
    ```
-   python run.py
+   brew install mysql@8.4
+   brew services start mysql@8.4
    ```
 
-### Demo accounts
+4. Close VS Code completely and open it again, so that it finds the new tools.
 
-All of them use the `DEMO_PASSWORD` in your `.env`.
+### Step 2. Download the project
 
-| Username | Roles |
+1. Click *Terminal → New Terminal* and run (Windows and Mac):
+   ```
+   cd ~
+   git clone https://github.com/theonlypgk/Clone-Databse-Final.git satrack
+   ```
+
+2. Click *File → Open Folder* and choose `satrack` in your home folder (Windows: `C:\Users\<your name>`, Mac: `/Users/<your name>`). If VS Code asks, click *Yes, I trust the authors*.
+
+### Step 3. Install the packages
+
+Click *Terminal → New Terminal* and run:
+
+**Windows**
+```
+py -3.13 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+**Mac**
+```
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+### Step 4. Create the database
+
+1. Create the settings file. Type the MySQL root password when asked and press Enter. Nothing appears while you type.
+
+   **Windows**
+   ```
+   .venv\Scripts\python.exe scripts\init_env.py
+   ```
+
+   **Mac**
+   ```
+   .venv/bin/python scripts/init_env.py
+   ```
+
+   The last line shows the **demo password**. All accounts of the website use it. You can find it again in the file `.env`, on the line `DEMO_PASSWORD`.
+
+2. Build the database, then load the sample data. This deletes an existing database called `satrack`.
+
+   **Windows**
+   ```
+   .venv\Scripts\python.exe scripts\setup_db.py
+   .venv\Scripts\python.exe scripts\generate_data.py
+   ```
+
+   **Mac**
+   ```
+   .venv/bin/python scripts/setup_db.py
+   .venv/bin/python scripts/generate_data.py
+   ```
+
+   The first command ends with `created accounts`. The second prints the number of rows in each table, for example 755 inquiries and 260 students.
+
+### Step 5. Open the website
+
+1. Run:
+
+   **Windows**
+   ```
+   .venv\Scripts\python.exe run.py
+   ```
+
+   **Mac**
+   ```
+   .venv/bin/python run.py
+   ```
+
+2. Open http://127.0.0.1:5000 in the browser and click *Staff login*. Use the demo password from step 4 with one of these accounts:
+
+   | Username | Roles |
+   |---|---|
+   | `admin_lan` | admin |
+   | `sales_minh` | consultant |
+   | `kp` | consultant and Verbal tutor |
+   | `co_ha` | Math tutor |
+   | `thay_nam` | consultant and tutor for both subjects |
+
+3. Keep the terminal open while using the website. To stop it, press *Ctrl + C* in the terminal (Windows and Mac).
+
+### Step 6. Show the proof and run the tests
+
+Click *Terminal → New Terminal* to open a second terminal, so that the website keeps running.
+
+**Windows**
+```
+.venv\Scripts\python.exe scripts\demo.py
+.venv\Scripts\python.exe -m pytest
+```
+
+**Mac**
+```
+.venv/bin/python scripts/demo.py
+.venv/bin/python -m pytest
+```
+
+- `demo.py` shows the proof for each activity, described in the next section. Press Enter to go to the next part.
+- `pytest` takes over a minute and ends with `92 passed`. It rebuilds the database and loads the sample data again.
+
+### If something goes wrong
+
+| Message | Solution |
 |---|---|
-| `admin_lan` | admin |
-| `sales_minh` | consultant |
-| `kp` | consultant and Verbal tutor |
-| `co_ha` | Math tutor |
-| `thay_nam` | consultant and tutor for both subjects |
+| `Access denied for user 'root'` | The root password was wrong. Delete the file `.env` and run step 4 again. |
+| `Can't connect to MySQL server` | MySQL is not running. Windows: open *Services*, right-click `MySQL84` and choose *Start*. Mac: run `brew services start mysql@8.4`. |
+| `No module named ...` | The packages are missing. Run step 3 again. |
 
 ## Project activities: work, output and proof
 
 The project has five activities, plus security requirements. For each one, this section says what the work is, what it produces and how to prove it.
 
-`python scripts/demo.py` prints the proof straight from MySQL and pauses after each part. A number from 1 to 5 runs one part, for example `python scripts/demo.py 3`. Run it after step 4 of the setup. It leaves the sample data unchanged.
+`demo.py` from step 6 prints the proof straight from MySQL and pauses after each part. A number from 1 to 5 runs one part, for example `.venv\Scripts\python.exe scripts\demo.py 3` (Mac: `.venv/bin/python scripts/demo.py 3`). It leaves the sample data unchanged.
 
 ### Activity 1: conceptual and logical design
 
@@ -125,16 +216,27 @@ The project has five activities, plus security requirements. For each one, this 
 9. Log in as `admin_lan` and open Reports: inquiries by day, month and year, and conversion and revenue per channel.
 10. Still as `admin_lan`, open `/consultant/inquiries`. The page is refused, because an admin cannot see phone numbers.
 
-To return to the original data, run `setup_db.py` and `generate_data.py` again.
+To return to the original data, run step 4.2 of the setup again.
 
-## Tests and performance
+## Larger data set and performance
 
+To repeat the measurements on ten times the data, run these commands. They overwrite the results in [docs/performance](docs/performance) for the size that is loaded. Run step 4.2 again afterwards to return to the normal data.
+
+**Windows**
 ```
-python -m pytest                              92 tests; rebuilds the database
-python scripts/benchmark.py                   query times with and without each index
+.venv\Scripts\python.exe scripts\setup_db.py
+.venv\Scripts\python.exe scripts\generate_data.py --scale 10
+.venv\Scripts\python.exe scripts\benchmark.py
 ```
 
-For the larger data set, run `setup_db.py`, then `generate_data.py --scale 10`, then `benchmark.py`. Results are in [docs/performance](docs/performance), and [docs/testing.md](docs/testing.md) lists what the tests cover. On ten times the real data, the indexes cut the time of the five measured queries by at least half, and every report runs in under 20 ms.
+**Mac**
+```
+.venv/bin/python scripts/setup_db.py
+.venv/bin/python scripts/generate_data.py --scale 10
+.venv/bin/python scripts/benchmark.py
+```
+
+On ten times the real data, the indexes cut the time of the five measured queries by at least half, and every report runs in under 20 ms.
 
 ## Database design
 
