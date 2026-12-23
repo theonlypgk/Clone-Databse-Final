@@ -68,6 +68,63 @@ All of them use the `DEMO_PASSWORD` in your `.env`.
 | `co_ha` | Math tutor |
 | `thay_nam` | consultant and tutor for both subjects |
 
+## Project activities: work, output and proof
+
+The project has five activities, plus security requirements. For each one, this section says what the work is, what it produces and how to prove it.
+
+`python scripts/demo.py` prints the proof straight from MySQL and pauses after each part. A number from 1 to 5 runs one part, for example `python scripts/demo.py 3`. Run it after step 4 of the setup. It leaves the sample data unchanged.
+
+### Activity 1: conceptual and logical design
+
+- Work: decide what the system must do, draw the ERD, normalize to 3NF and write the DDL.
+- Output: the [design document](docs/design/SATrack_Design_Document.pdf) and [`sql/01_schema.sql`](sql/01_schema.sql). Due 25 December.
+- Proof: `demo.py 1` lists the 16 tables in MySQL with their primary keys and the tables they refer to. They match the ERD.
+
+### Activity 2: physical implementation
+
+- Work: build the database in MySQL and load data. The brief asks for at least one view, two stored procedures and one trigger, with indexes or partitions.
+- Output: the scripts in [`sql/`](sql) and the data generator. The database has 16 tables, 9 views, 21 triggers, 19 procedures and 5 secondary indexes.
+- Proof: `demo.py 2` counts the objects and rows, then takes an inquiry through the procedures: created, claimed, consulted. It also shows the phone number stored encrypted.
+
+### Activity 3: verification and validation
+
+- Work: test that the database refuses wrong data and that every function works.
+- Output: 92 automated tests in [`tests/`](tests), summarized in [docs/testing.md](docs/testing.md).
+- Proof: `demo.py 3` tries eight wrong changes, such as a score of 805 or a second student in a one-to-one class, and prints the reason MySQL gives for refusing each. `python -m pytest` ends with `92 passed`; it takes over a minute, so run it before the presentation.
+
+### Activity 4: performance testing
+
+- Work: speed up queries and measure them before and after.
+- Output: timings and execution plans for five indexes in [docs/performance](docs/performance), on the real data size and on a copy ten times larger.
+- Proof: `demo.py 4` runs one query without and with its index. The plan changes from reading all 755 inquiries to reading 25. It then prints the results of the eight sample reports.
+
+### Security requirements
+
+- Work: give each role only the rights it needs, encrypt sensitive fields and prevent SQL injection.
+- Output: [`sql/05_security.sql`](sql/05_security.sql) with five roles, encrypted contacts and salted password hashes.
+- Proof: `demo.py 5` logs in to MySQL as each role and shows it being refused, for example an admin reading phone numbers. It then shows the hashes and a login with injection text that finds no user.
+
+### Activity 5: final presentation
+
+- Work: a demonstration of 10 to 15 minutes covering CRUD, reports and admin functions, and a response to peer feedback.
+- Output: slides and the final report, due 27 December, and the presentation on 28 December. The answers to the peer review are in section 9 of the design document.
+- Proof: the website, following the walkthrough below.
+
+### Demo walkthrough on the website
+
+1. Open the home page. The Hall of Fame needs no login.
+2. Log in as `admin_lan` and open Classes. Try to open a SAT Math class with the tutor `kp`, who teaches Verbal. A trigger refuses it.
+3. Choose SAT 1400+ with `kp` and a start date in the future. The class is saved.
+4. Log in as `kp`. Add an inquiry, claim it and mark it as consulted.
+5. On the same page, enroll a student in the new class. The inquiry becomes enrolled.
+6. Open Inquiries, then search, filter by status and sort.
+7. Open Progress and the new student. Add a practice result, change the number of wrong answers, then delete it.
+8. Open a student with more practice to see the weakest question types and the progress chart.
+9. Log in as `admin_lan` and open Reports: inquiries by day, month and year, and conversion and revenue per channel.
+10. Still as `admin_lan`, open `/consultant/inquiries`. The page is refused, because an admin cannot see phone numbers.
+
+To return to the original data, run `setup_db.py` and `generate_data.py` again.
+
 ## Tests and performance
 
 ```
@@ -105,7 +162,7 @@ docs/
   performance/  benchmark results with execution plans
   screenshots/  pages of the web app
   testing.md    what the tests cover
-scripts/        setup, sample data and benchmark
+scripts/        setup, sample data, demo and benchmark
 sql/            numbered scripts: schema, views and indexes, triggers,
                 procedures, security, reference data, sample queries
 tests/          automated tests (pytest)
