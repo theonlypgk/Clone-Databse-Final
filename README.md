@@ -263,7 +263,7 @@ The full design, with requirements, business rules, normalization and the reason
 ```
 app/            Flask app: one file per role, templates and static files
 docs/
-  design/       design document (PDF and LaTeX source)
+  design/       design document (PDF)
   erd/          ER diagrams and the script that draws them
   performance/  benchmark results with execution plans
   screenshots/  pages of the web app

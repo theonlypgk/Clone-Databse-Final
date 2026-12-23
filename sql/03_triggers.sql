@@ -68,9 +68,13 @@ begin
   end if;
 end//
 
+-- A course for both subjects (SAT Private) is one-to-one, so its classes have one seat
 create trigger trg_classes_bi before insert on classes
 for each row
 begin
+  if new.max_size <> 1 and (select subject from courses where course_id = new.course_id) = 'both' then
+    signal sqlstate '45000' set message_text = 'An SAT Private class has exactly one seat';
+  end if;
   if not exists (select 1 from users where user_id = new.tutor_id and is_active) then
     signal sqlstate '45000' set message_text = 'The tutor is not active';
   end if;
@@ -86,6 +90,9 @@ for each row
 begin
   if old.ended_on is not null then
     signal sqlstate '45000' set message_text = 'This class has ended and cannot be changed';
+  end if;
+  if new.max_size <> 1 and (select subject from courses where course_id = new.course_id) = 'both' then
+    signal sqlstate '45000' set message_text = 'An SAT Private class has exactly one seat';
   end if;
   if new.tutor_id <> old.tutor_id then
     if not exists (select 1 from users where user_id = new.tutor_id and is_active) then

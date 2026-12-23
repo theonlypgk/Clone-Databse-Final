@@ -195,6 +195,8 @@ def test_two_private_classes_on_one_day(db):
     add_class(db, 4, db.w.start, db.w.kp, section=2, seats=1)
     enrolled(db, person(db, "An", course=4), person(db, "Bảo", course=4, section=2))
     assert db.one("select sum(seats_left) from v_class_roster where course_id = 4") == 0
+    db.fails("exactly one seat", add_class, db, 4, db.w.start, db.w.kp, 3, 9_000_000, 2)
+    db.fails("exactly one seat", db.run, "update classes set max_size = 2 where course_id = 4")
 
 
 def test_math_and_verbal_are_two_enrollments(db):
